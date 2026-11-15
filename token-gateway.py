@@ -1482,7 +1482,218 @@ _MODEL_CONTEXT_WINDOWS: Dict[str, int] = {
     # 客户端发超长上下文时上游才报 400；给小了则每次长上下文都被无谓截掉。
     "qwen3.8:27b": 262144,          # Ollama，原生 262144
     "qwen3.8-flash-125b": 131072,   # llama-server --ctx-size 131072
+    # flash-next（gmlx :8090，MTP 投机）：上游物理窗口 262144，但这里放的是**操作上限**，
+    # 不是物理窗口。二者故意不同，原因见 2026-11-15 的实测：
+    #   prefill 实测 ~796 tok/s（79872-34816=45156 tok / 56s），
+    #   139332 token 的上下文纯 prefill 就要 175s，
+    #   而 dsh 客户端 122.7s 就断开 → 客户端永远拿不到回复，
+    #   同时该请求还占住串行锁 104~214s（日志里那些「串行排队 N 秒后放行」）。
+    # 48k 上限 → prefill 约 60s，能在客户端放弃前吐出首字。
+    # 之所以不担心丢上下文丢太多：48k 对这个 262144 物理窗口的模型仍是充裕的；
+    # 真正会爆的是「一路涨到 139k」这种失控场景。
+    "qwen3.8-flash-next": _env_num("TG_FLASH_CTX_CAP", 49152, minimum=16384, maximum=262144),
 }
+
+
+# 触发截短后删到 context 的百分之多少（滞回水位）。见 _fit_messages_to_budget 里的说明：
+# APC 前缀缓存只在**前缀不变**时命中，删一次就删到位才能让接下来若干轮都命中。
+# 1.0 = 关闭滞回（删到刚好装下，每轮都重新 prefill，别这么配）。
+_CTX_TRUNC_TARGET = _env_num("TG_CTX_TRUNC_TARGET", 0.7, cast=float,
+                             minimum=0.3, maximum=1.0)
+
+
+# ========== 上下文预算：token 估算 / 按轮裁剪 / 装进窗口 ==========
+# 这三个函数刻意放在模块级而不是内联进 do_POST：内联版本无法单测，
+# 而这段逻辑一旦算错就是「要么截过头丢上下文，要么压爆输出预算」，
+# 只能靠 tests/test_context_truncation.py 兜住。
+
+def _est_msg_tokens(m: dict) -> int:
+    """估算单条消息的 token 数。
+
+    常数来自实测标定，不是拍脑袋：
+      · 中文（Qwen3 分词器）≈ 1.7 char/token
+          - 2026-11-15 08:02 线上会话：234291 字符 → 上游 139332 token（1.68）
+          - 2026-11-15 08:15 验证请求：26448 字符 → 上游 13227 token（2.00）
+      · ASCII（英文/代码/JSON）≈ 3.8 char/token
+    历史教训：旧版统一 `len(c)*1.1`（假设 0.91 char/token）对这两种内容都高估
+    1.85~2.1 倍。高估的后果不是"更安全"，而是判断失真——2026-11-15 08:15 实测
+    一次请求被估成 27771，真实只有 13227，白丢了 4 轮可用上下文。
+    """
+    c = m.get("content", "")
+    _img_tokens = 0
+    if isinstance(c, list):
+        # 图片块单独计费：VLM 一张图在 prefill 里通常是几百到上千 token，
+        # 旧版把整个 list join 成文本后按 0 计（空串 → 1 token），
+        # 于是"纯图片请求"在预算里等于不存在，48k 上限对它形同虚设。
+        _img_tokens = 1024 * sum(
+            1 for p in c
+            if isinstance(p, dict) and p.get("type") in ("image", "image_url", "input_image")
+        )
+        c = " ".join(p.get("text", "") for p in c if isinstance(p, dict))
+    if not isinstance(c, str):
+        return 4          # 未知结构，按固定开销计
+    if not c:
+        return max(1, _img_tokens)
+    # len(utf8) - len(str) = 多字节字符带来的额外字节；3 字节 CJK 每个贡献 2。
+    # 用 C 层编码替代逐字符 Python 循环，25 万字符的长上下文也不会拖慢请求。
+    _extra = len(c.encode("utf-8", "ignore")) - len(c)
+    _wide = _extra / 2.0                 # ≈ 非 ASCII 字符数（CJK / 全角）
+    _ascii = max(0.0, len(c) - _wide)
+    return max(1, int(_wide / 1.7 + _ascii / 3.8) + 1 + _img_tokens)
+
+
+def _drop_oldest_turn(msgs: list) -> int:
+    """删掉最老的一整轮（index 1 → 下一条 user 之前），返回被删的 token 估算。
+
+    为什么按"轮"删而不是逐条 pop：assistant.tool_calls 与紧随其后的 role=tool 结果
+    是一对，被切开后上游直接 400（tool message must follow assistant with
+    tool_calls）。逐条删在工具型会话里必然踩这个坑，而 dsh 恰好全是工具调用。
+    返回 0 表示已无可删（只剩当前轮），由调用方转为压输出预算。
+    """
+    if len(msgs) <= 2:
+        return 0
+    j = 2
+    while j < len(msgs) - 1 and msgs[j].get("role") != "user":
+        j += 1
+    if j >= len(msgs) - 1:
+        return 0
+    dropped = msgs[1:j]
+    del msgs[1:j]
+    return sum(_est_msg_tokens(m) for m in dropped)
+
+
+def _fit_messages_to_budget(msgs: list, context: int, max_tokens: int,
+                            min_max_tokens: int = 0, safety: int = 4096,
+                            target_ratio: float = 0.7) -> dict:
+    """把 messages 按预算裁剪到能装进 context，返回决策结果（不改 max_tokens 之外的字段）。
+
+    两条顺序都是踩过坑才定下来的：
+
+    1) **先删历史，再压输出**。
+       2026-11-15 08:02 实例：工具请求已把 max_tokens 提到 8192，旧逻辑又把它压到 328，
+       结果工具调用参数被截成半截 JSON（客户端只看到解析失败）。
+       所以输出预算有下限 _out_floor；实在装不下才降到 256。
+
+    2) **删就删到 target_ratio 以下，不要"刚刚装得下"**（滞回）。
+       上游 gmlx 的 APC 是前缀缓存，而**追加消息不改变前缀、删消息才会**。
+       若每轮只删到刚好装下，下一轮多一条消息就又要再删一轮 → 前缀每轮都变 →
+       cached_tokens 恒为 0。实测证据（2026-11-15）：
+         · 未截短的同会话：p=142474 cached=141942（99.6%），ttft 2.15s
+         · 截短后的请求：p=16402 / p=32542，两条 cached 全是 0，ttft 20~41s
+       删到 70% 之后，接下来若干轮只是追加，前缀逐字节一致 → 命中率回到 99%，
+       ttft 从 40s 量级回到 2s 量级。
+
+    返回 dict：{max_tokens, truncated, dropped_turns, prompt_tokens, squeezed}
+    """
+    hard_max = context - safety
+    truncated = False
+    dropped_turns = 0
+
+    if max_tokens > hard_max:
+        max_tokens = int(hard_max)
+        truncated = True
+
+    # _cw//6 对 49152 恰好是 8192，正好等于工具调用预算，不额外挤压
+    _out_floor = min(min_max_tokens or 1024, max(512, context // 6))
+    budget = max(_out_floor, min(max_tokens, hard_max))
+    prompt_tokens = sum(_est_msg_tokens(m) for m in msgs)
+    squeezed = False
+
+    # 触发仍看硬上限；一旦触发就删到滞回水位，且水位不能被压到"装不下输出预算"
+    target = max(int(context * target_ratio), budget + safety + 2048)
+    target = min(target, context)
+
+    if prompt_tokens + budget + safety > context:
+        while len(msgs) > 2 and prompt_tokens + budget + safety > target:
+            n = _drop_oldest_turn(msgs)
+            if n <= 0:
+                break
+            prompt_tokens -= n
+            dropped_turns += 1
+            truncated = True
+        if prompt_tokens + budget + safety > context:
+            max_tokens = max(256, int(context - prompt_tokens - safety))
+            squeezed = True
+            truncated = True
+
+    return {
+        "max_tokens": max_tokens,
+        "truncated": truncated,
+        "dropped_turns": dropped_turns,
+        "prompt_tokens": int(prompt_tokens),
+        "squeezed": squeezed,
+    }
+
+def _spawn_client_watch(conn, on_gone, stop_evt, interval=0.5):
+    """旁路探测客户端是否已断开，断开就回调 on_gone()。返回线程对象（daemon）。
+
+    为什么必须有这个东西：HTTP 只有在**写**客户端时才会暴露断连（写失败才抛
+    _CLIENT_GONE_ERRORS）。而上游 gmlx 做长 prefill 时不产生任何字节，主线程会
+    一直阻塞在 `resp.read(8192)` 里，直到 read_timeout（VLM 150s / 通用 600s）。
+    这段时间**串行锁一直被占着**，后续请求只能排队——2026-11-15 08:07 线上日志里的
+    「串行排队 104.4s 后放行」「串行排队 214.1s 后放行」就是这条路径，
+    而当时客户端 122.7s 就已经走了，gmlx 还在把剩下的 prefill 跑完（空转）。
+
+    用 select + MSG_PEEK 只探 EOF、不消费字节，不影响正常读取。
+    HTTPS（SSLSocket）不允许带 flags 的 recv，直接放弃探测——TG_DISABLE_HTTPS=1
+    时走的就是明文，这条降级路径只影响启用了 HTTPS 的部署。
+    """
+    def _loop():
+        while not stop_evt.is_set():
+            try:
+                r, _, _ = select.select([conn], [], [], interval)
+                if not r:
+                    continue
+                if conn.recv(1, socket.MSG_PEEK) == b"":
+                    on_gone()
+                    return
+                # 有可读数据但没有 EOF：客户端可能在发下一个请求，不能动它
+            except (ValueError, OSError):
+                return
+
+    t = threading.Thread(target=_loop, name="client-watch", daemon=True)
+    t.start()
+    return t
+
+
+def _force_close_upstream(resp) -> bool:
+    """真正关掉与上游的 TCP 连接，让上游立刻收到 FIN。
+
+    为什么不能只调 resp.close()：`http.client.HTTPResponse.close()` 只关掉
+    `self.fp`（socket.makefile 的缓冲层），**不关 socket 本身**——socket 对象还被
+    HTTPConnection 的内部引用持着，要等 GC 才释放。于是上游收不到 FIN，会继续把
+    这个 batch 算完。2026-11-15 的实测就是这条路径：客户端 122.7s 已经走了，
+    gmlx 一路把 139k 的 prefill 跑到 175s 才结束，期间串行锁一直被占着，
+    后面的请求只能排队（日志里「串行排队 104.4s / 214.1s 后放行」）。
+
+    `shutdown(SHUT_RDWR)` 会立刻发 FIN，与引用计数无关，是唯一可靠的做法。
+
+    **故意不在这里调 resp.close()**：本函数由旁路线程调用，而主线程此刻可能正阻塞在
+    resp.read() 上、结束时还会走 `with resp:` 的 __exit__ → resp.close()。
+    `HTTPResponse._close_conn()` 的实现是「取 self.fp → 置 None → 关它」，不是原子的，
+    两个线程同时进来就会拿到 None 再 .close()，实测报
+    `AttributeError: 'NoneType' object has no attribute 'close'`（2026-11-15 08:26 复现）。
+    只关裸 socket 不碰 HTTPResponse 状态，主线程自己会安全收尾。
+    """
+    ok = False
+    sock = None
+    try:
+        sock = resp.fp.raw._sock          # HTTPResponse → BufferedReader → SocketIO
+    except Exception:
+        sock = None
+    if sock is not None:
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+            ok = True
+        except OSError:
+            pass
+        try:
+            sock.close()
+            ok = True
+        except OSError:
+            pass
+    return ok
+
 
 # 模型拉取任务状态
 pull_tasks: Dict[str, dict] = {}  # {task_id: {name, status, progress, completed, total, error, started, finished}}
@@ -2498,6 +2709,71 @@ init();
 def log(msg: str):
     ts = time.strftime("%Y-%m-%d %H:%M:%S")
     print(f"[{ts}] {msg}", flush=True)
+
+
+# ---------- gmlx batch 残留的即时重启（网关层兜底） ----------
+# 2026-11-14 故障复盘：gmlx 上游在「同模型并发」时触发 mid-flight 注入缺陷，
+# 报 `Generation failed: Cannot broadcast array of shape (1,2,2) into shape (3,2,1)`。
+# 该错误会污染 gmlx 的 batch 状态：即使后续请求排到队首，也会继续 500，且串行锁
+# 被「客户端已断开但上游还在跑」的残留请求占死 300s+（等 read_timeout 才释放）。
+#
+# dsh-gateway 侧的 backend-watch 已经能对真实轮次的这个特征做事件驱动重启，但它
+# 只能看见「轮次失败」这一层；网关这层才是第一个撞上 broadcast 的地方，而且它同时
+# 握有串行锁 —— 在这里立刻重启，比等 dsh 那层更快、更直接，也顺带把锁释放掉。
+#
+# 为什么用「特征 + 冷却」而不是无条件重启：broadcast 是确定性故障（响应体里出现
+# 固定字符串），但同一时刻可能有多条请求同时撞上，每条都触发重启会形成重启风暴。
+# 冷却窗内只重启一次，其余请求的报错直接透传（反正重启脚本已经在跑）。
+_GB_RESTART_SCRIPT = os.path.expanduser("~/.ollama-token-gateway/tools/start-flash.py")
+_GB_RESTART_COOLDOWN_S = _env_num("TG_GB_RESTART_COOLDOWN", 120, minimum=5)
+_GB_RESTART_MAX_PER_HOUR = _env_num("TG_GB_RESTART_MAX_PER_HOUR", 6, minimum=1)
+_GB_RESTART_LOCK = threading.Lock()
+_GB_RESTART_TIMES: List[float] = []
+
+
+def _looks_broadcast_wedge(err_text: str) -> bool:
+    """上游是否报 gmlx 的 batch 残留（确定性故障特征）。"""
+    if not err_text:
+        return False
+    return ("Cannot broadcast" in err_text) or ("Generation failed" in err_text)
+
+
+def _maybe_restart_gmlx_for_wedge(err_text: str, host: str = ""):
+    """检测到 broadcast 残留时，冷却窗内 fire-and-forget 重启 gmlx。
+
+    返回 True 表示本次确实触发了重启（仅用于日志，调用方无需据此改变行为）。
+    只对 Rapid-MLX 上游（gmlx）生效；Ollama 的 host 不该被误重启。
+    """
+    if not _looks_broadcast_wedge(err_text):
+        return False
+    if host and host not in RAPID_MLX_HOSTS:
+        return False
+    now = time.time()
+    with _GB_RESTART_LOCK:
+        # 清理一小时窗口外的历史
+        _GB_RESTART_TIMES[:] = [t for t in _GB_RESTART_TIMES if now - t < 3600]
+        if _GB_RESTART_TIMES and now - _GB_RESTART_TIMES[-1] < _GB_RESTART_COOLDOWN_S:
+            return False
+        if len(_GB_RESTART_TIMES) >= _GB_RESTART_MAX_PER_HOUR:
+            log(f"⚠️ gmlx 重启已到每小时上限 {_GB_RESTART_MAX_PER_HOUR} 次，不再重启，请人工介入")
+            return False
+        _GB_RESTART_TIMES.append(now)
+    if not os.path.isfile(_GB_RESTART_SCRIPT):
+        log(f"⚠️ gmlx 重启脚本不存在：{_GB_RESTART_SCRIPT}，跳过自动重启")
+        return False
+    log(f"🔄 检测到 gmlx batch 残留（{err_text[:120]}），触发重启 {_GB_RESTART_SCRIPT}")
+    try:
+        # 脱离会话 + 忽略输出，重启脚本自己会停旧进程、拉新进程、轮询健康
+        subprocess.Popen(
+            ["python3", "-u", _GB_RESTART_SCRIPT],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            env={**os.environ, "NO_PROXY": "*", "no_proxy": "*"},
+        )
+        return True
+    except Exception as e:
+        log(f"⚠️ 拉起 gmlx 重启脚本失败: {type(e).__name__}: {e}")
+        return False
 
 
 # ---------- Tailscale 信息（带 60s 缓存） ----------
@@ -4740,47 +5016,26 @@ iframe{{padding-top:0}}
                 original_req["max_tokens"] = _MIN_MAX_TOKENS
                 _max_tokens = _MIN_MAX_TOKENS
                 body_bytes = json.dumps(original_req, ensure_ascii=False).encode("utf-8")
-            # 保守 token 估算: 按 chars/1 算（中文接近 1:1），再加 10% 安全系数
-            def _est_msg_tokens(m):
-                c = m.get("content", "")
-                if isinstance(c, list):
-                    c = " ".join(p.get("text", "") for p in c if isinstance(p, dict))
-                if isinstance(c, str):
-                    return max(1, int(len(c) * 1.1))
-                return 4
-            _prompt_tokens = sum(_est_msg_tokens(m) for m in _msgs)
-            _safety = 4096
-            _hard_max = _cw - _safety
-            _truncated = False
-
-            # 硬限制: max_tokens 绝不能超过 _hard_max
-            if _max_tokens > _hard_max:
-                _max_tokens = int(_hard_max)
+            # 裁剪决策统一收口在 _fit_messages_to_budget()（模块级，可单测）：
+            # 先按轮删历史，实在装不下才压输出预算。这里只负责改请求 + 打日志。
+            _fit = _fit_messages_to_budget(
+                _msgs, _cw, _max_tokens, _MIN_MAX_TOKENS or 0, safety=4096,
+                target_ratio=_CTX_TRUNC_TARGET,
+            )
+            _prompt_tokens = _fit["prompt_tokens"]
+            if _fit["max_tokens"] != _max_tokens:
+                _max_tokens = _fit["max_tokens"]
                 original_req["max_tokens"] = _max_tokens
-                _truncated = True
-                log(f"✂️  max_tokens 硬限制 → {_max_tokens} (context={_cw}, 硬上限={_hard_max}) → {client_ip}")
-
-            _total_est = _prompt_tokens + _max_tokens
-            if _total_est > _cw - _safety:
-                _room = _cw - _prompt_tokens - _safety
-                if _room > 1024:
-                    if _max_tokens > _room:
-                        _max_tokens = max(512, int(_room))
-                        original_req["max_tokens"] = _max_tokens
-                        _truncated = True
-                        log(f"✂️  自动降 max_tokens → {_max_tokens} (prompt~{int(_prompt_tokens)}, context={_cw}) → {client_ip}")
-                else:
-                    while len(_msgs) > 2 and _prompt_tokens + _safety > _cw:
-                        _rm = _msgs.pop(1)
-                        _prompt_tokens -= _est_msg_tokens(_rm)
-                        _truncated = True
-                    if _prompt_tokens + _max_tokens > _cw - _safety:
-                        _max_tokens = max(256, int(_cw - _prompt_tokens - _safety))
-                        original_req["max_tokens"] = _max_tokens
-                    if _truncated:
-                        log(f"✂️  截短历史消息 + 降 max_tokens → prompt~{int(_prompt_tokens)}, max={_max_tokens} → {client_ip}")
-            if _truncated:
+            if _fit["truncated"]:
                 body_bytes = json.dumps(original_req, ensure_ascii=False).encode("utf-8")
+                if _fit["dropped_turns"]:
+                    log(f"✂️  截短历史消息：删 {_fit['dropped_turns']} 轮 → prompt~{_prompt_tokens}, "
+                        f"max_tokens={_max_tokens} (context={_cw}) → {client_ip}")
+                    original_req["messages"] = _msgs
+                if _fit["squeezed"]:
+                    log(f"⚠️  历史已删无可删仍超限，压输出预算 → max_tokens={_max_tokens} "
+                        f"(prompt~{_prompt_tokens}, context={_cw}) → {client_ip}")
+
 
         # ========= Rapid-MLX 半熔断延迟 =========
         # 如果上游是 Rapid-MLX 且连续 OOM 达到阈值，先延迟几秒给服务喘息
@@ -4984,6 +5239,10 @@ iframe{{padding-top:0}}
                 except self._CLIENT_GONE_ERRORS:
                     pass  # 客户端已断开
                 err_preview = err_body.decode("utf-8", errors="replace")[:300] if err_body else ""
+                # 确定性故障（gmlx batch 残留）→ 网关层即时重启，避免串行锁被占死 300s+
+                _err_full = err_body.decode("utf-8", errors="replace")
+                if _looks_broadcast_wedge(_err_full):
+                    _maybe_restart_gmlx_for_wedge(_err_full, upstream_host)
                 log(f"⚠️ 上游 Ollama 错误 {e.code}: {e.reason} | 路径:{self.path} | 来自:{client_ip} | 响应:{err_preview}")
             else:
                 _to = (isinstance(last_exc, TimeoutError)
@@ -5001,6 +5260,13 @@ iframe{{padding-top:0}}
                         pass
                     return
                 log(f"❌ Ollama 连接失败 ({elapsed:.1f}s): {last_exc}")
+                # gmlx 崩溃（Connection refused）也要兜底重启：broadcast 错误往往先让
+                # gmlx 返回一个 500，紧接着进程崩掉变成 Connection refused。只靠上面
+                # 的 500 检测会漏掉"崩得很快、连 500 都没吐出来"的路径。
+                _conn_reason = str(getattr(last_exc, "reason", "") or "")
+                if upstream_host in RAPID_MLX_HOSTS and ("refused" in _conn_reason.lower()
+                                                         or "ConnectionRefused" in _conn_reason):
+                    _maybe_restart_gmlx_for_wedge("Connection refused", upstream_host)
                 try:
                     self._send_error(502, "bad_gateway",
                                      f"无法连接 Ollama ({OLLAMA_HOST}): {str(last_exc)}")
@@ -5088,6 +5354,23 @@ iframe{{padding-top:0}}
                         client_gone = True
 
                 # 读取响应（流式/早发头：边读边转发；缓冲模式：只累积）
+                # 旁路监视客户端连接：主线程会阻塞在 resp.read() 里，无法自己发现断连。
+                # 一旦客户端走了就立刻关上游 resp，让阻塞的 read 抛错返回、尽快放掉串行锁。
+                _watch_stop = threading.Event()
+
+                def _on_client_gone():
+                    nonlocal client_gone
+                    if client_gone:
+                        return
+                    client_gone = True
+                    closed = _force_close_upstream(resp)
+                    log(f"🛑 旁路探测到客户端已断开 → 主动关闭上游连接"
+                        f"（FIN {'已发' if closed else '未确认'}，已收 "
+                        f"{len(response_data)} bytes，用时 {time.time() - t0:.1f}s）")
+
+                if _early:
+                    _spawn_client_watch(self.connection, _on_client_gone, _watch_stop)
+
                 while not client_gone:
                     try:
                         chunk = resp.read(8192)
@@ -5114,6 +5397,8 @@ iframe{{padding-top:0}}
                         except self._CLIENT_GONE_ERRORS:
                             client_gone = True
                             break
+
+                _watch_stop.set()      # 读循环已结束，停掉旁路探测
 
                 # 完整性校验：上游声明了 Content-Length 却没收全 → 连接被截断，按故障处理
                 if not upstream_fault and not _early and _up_clen:

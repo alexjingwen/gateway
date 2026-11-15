@@ -11,6 +11,7 @@
     python3 start-flash.py --dry-run  # 打印将执行的命令
 """
 import argparse
+import fcntl
 import json
 import os
 import signal
@@ -123,6 +124,19 @@ def main():
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--timeout", type=int, default=240, help="等待健康检查的秒数")
     args = ap.parse_args()
+
+    # 单例锁：token-gateway 与 dsh-gateway 的 backend-watch 都会在检测到 broadcast
+    # 残留时各自拉起本脚本，若不加锁会形成「第二个脚本停掉第一个刚起的新进程」的竞态，
+    # 白白多一次 75s 冷启动。用 flock 非阻塞抢锁：抢不到说明已有重启在进行，直接退出。
+    lock_path = os.path.expanduser("~/.ollama-token-gateway/start-flash.lock")
+    os.makedirs(os.path.dirname(lock_path), exist_ok=True)
+    if not args.status and not args.dry_run:
+        lock_fh = open(lock_path, "w")
+        try:
+            fcntl.flock(lock_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            print(f"已有重启在进行（{lock_path} 被占用），本次退出")
+            return 0
 
     conf = load_conf()
     port = conf.get("port", 8090)

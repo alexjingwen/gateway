@@ -162,7 +162,11 @@ def chat(port, msgs, extra=None):
         return 0, f"{type(e).__name__}: {e}"
 
 
-# 3 条消息共约 33 万字符：超过 262144 上下文，且 room<0 → 走「截短历史」分支
+# 6 条 BLOCK 共约 48 万中文字符：超过 262144 上下文，且 room<0 → 走「截短历史」分支
+# 注（2026-11-15）：旧版 token 估算用 len*1.1（假设 0.91 char/token），把中文高估
+# 约 1.9 倍，于是 3 块就"超窗"。估算按实测校准（中文 1.7 char/token）后，
+# 320009 字符只有 18.8 万 token，仍没超 262144 —— 用例测的就不是"真超窗"了。
+# 这里加到 6 块（≈48 万字符 ≈ 28.2 万 token），保证确实越过 262144 窗口。
 BLOCK = "上下文占位文本。" * 10000          # 约 8 万字符
 MSGS = [
     {"role": "system", "content": BLOCK},                 # ~80k
@@ -172,6 +176,9 @@ MSGS = [
 BIG = [
     {"role": "system", "content": BLOCK},
     {"role": "assistant", "content": BLOCK},
+    {"role": "user", "content": BLOCK},
+    {"role": "user", "content": BLOCK},
+    {"role": "user", "content": BLOCK},
     {"role": "user", "content": BLOCK},
     {"role": "user", "content": "请概括上面的内容。"},
 ]
