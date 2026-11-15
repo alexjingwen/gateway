@@ -33,13 +33,15 @@ if [ "$HEALTH" = "200" ]; then
     log_msg "✅ 网关服务正常 (HTTP 200)"
 else
     log_msg "⚠️  网关服务异常 (HTTP $HEALTH)，尝试重启..."
-    # 优先走 start-gateway.py：它从 plist 读环境变量，且不依赖 launchd。
-    # 本机 launchctl bootstrap/load 一律 EIO，所以 launchctl 那一路只是兜底。
-    if ! /opt/homebrew/bin/python3 "$GATEWAY_DIR/tools/start-gateway.py" >>"$LOG_DIR/maintain-restart.log" 2>&1; then
-        launchctl unload "$HOME/Library/LaunchAgents/${LAUNCHD_LABEL}.plist" 2>/dev/null || true
-        sleep 1
-        launchctl load "$HOME/Library/LaunchAgents/${LAUNCHD_LABEL}.plist" 2>/dev/null || true
-        sleep 4
+    # 网关由 launchd 托管（com.token-gateway.server，KeepAlive Crashed，死亡约 10s 自动拉起）。
+    # 这里若再手工跑 start-gateway.py，会**多起一个进程抢同一个端口** ——
+    # 实测症状：日志里的 "❌ 端口 3000 被占用"，以及启动脚本报的 pid 与真实监听者不一致。
+    # 正确做法是让 launchd 重起它：kickstart -k = 杀掉再拉起，仍走同一份 job 配置。
+    if launchctl print "gui/$(id -u)/${LAUNCHD_LABEL}" >/dev/null 2>&1; then
+        launchctl kickstart -k "gui/$(id -u)/${LAUNCHD_LABEL}" >>"$LOG_DIR/maintain-restart.log" 2>&1 || true
+    else
+        # 没被 launchd 托管时才手工起（此时不存在第二个 actor）
+        /opt/homebrew/bin/python3 "$GATEWAY_DIR/tools/start-gateway.py" >>"$LOG_DIR/maintain-restart.log" 2>&1 || true
     fi
     HEALTH2=$(curl -s -o /dev/null -w "%{http_code}" --max-time 5 "http://${GW_HOST}:${GW_PORT}/health" 2>/dev/null || echo "000")
     if [ "$HEALTH2" = "200" ]; then
@@ -48,6 +50,13 @@ else
         log_msg "❌ 重启后仍不可用，请检查 launchctl 日志"
     fi
 fi
+
+# ===== 1b. 看门狗自己的心跳 =====
+# 8090 与 11436 由 tools/supervisor.py 独占守护（它是唯一 actor）。
+# 它自己没被 launchd 托管：本机 launchctl bootstrap/load 对新 job 一律返回 EIO
+# （老 job 不受影响，所以网关还能被 launchd 守着）。于是用这个每 30min 跑一次的任务
+# 做外层兜底 —— 粒度是 30min，属于"能恢复"而非"秒级恢复"，但不再是无人在管。
+/opt/homebrew/bin/python3 "$GATEWAY_DIR/tools/supervisor.py" --ensure >>"$LOG_DIR/maintain-restart.log" 2>&1 || true
 
 # ===== 2. 检查 Ollama 上游 =====
 echo ""
@@ -58,6 +67,24 @@ if [ "$OLLAMA_HEALTH" = "200" ]; then
     log_msg "✅ Ollama 上游正常 (${MODEL_COUNT} models)"
 else
     log_msg "⚠️  Ollama 不可用 (HTTP $OLLAMA_HEALTH)，网关将返回 502 给调用方"
+fi
+
+# ===== 2b. 泳道实例（:11436） =====
+# 网关的 gptoss 泳道指向这个**专属** Ollama 实例（NUM_PARALLEL=2，一条泳道两个槽）。
+# 它由 tools/start-ollama-lane.py 启动；这里只做"掉了就拉起来"。
+# 为什么单独一个：系统那个 :11434 由 Ollama.app 托管，没有可靠的写环境变量位置，
+# 重启还会掐掉用户自己的会话。
+LANE_HEALTH=$(curl -s -o /dev/null -w "%{http_code}" --max-time 3 "http://127.0.0.1:11436/api/version" 2>/dev/null || echo "000")
+if [ "$LANE_HEALTH" = "200" ]; then
+    PAR=$(curl -s "http://127.0.0.1:11436/api/ps" --max-time 3 | python3 -c "import sys,json; print(len(json.load(sys.stdin).get('models',[])))" 2>/dev/null || echo "?")
+    log_msg "✅ 泳道实例 :11436 正常（驻留 ${PAR} 个模型）"
+else
+    log_msg "⚠️  泳道实例 :11436 不可用 (HTTP $LANE_HEALTH)，尝试拉起..."
+    if python3 "$GATEWAY_DIR/tools/start-ollama-lane.py" >>"$LOG_DIR/maintain-restart.log" 2>&1; then
+        log_msg "✅ 泳道实例已拉起"
+    else
+        log_msg "❌ 泳道实例拉起失败，看 $LOG_DIR/maintain-restart.log（gptoss 泳道会连续失败后自动隔离 60s）"
+    fi
 fi
 
 # ===== 3. 日志轮转 =====

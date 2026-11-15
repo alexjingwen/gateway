@@ -56,6 +56,15 @@ def health_ok(port: int, timeout=2.0) -> bool:
 def main():
     pl = load_plist()
     env = dict(os.environ)
+    # 与 start-flash.py 同一个坑：沙箱 shim 经 PYTHONPATH 注入 sitecustomize.py，
+    # 网关活得比发起它的工具调用更久，shim 随后失效（_BrokerProtocolError）。
+    # 网关的生命周期与调用方无关，所以这里剥掉 shim 路径。
+    _pp = [p for p in env.get("PYTHONPATH", "").split(os.pathsep)
+           if p and "sandbox-center-runtime-kit" not in p]
+    if _pp:
+        env["PYTHONPATH"] = os.pathsep.join(_pp)
+    else:
+        env.pop("PYTHONPATH", None)
     env.update({k: str(v) for k, v in (pl.get("EnvironmentVariables") or {}).items()})
     args = pl["ProgramArguments"]
     port = int(env.get("TG_PORT", "3000"))

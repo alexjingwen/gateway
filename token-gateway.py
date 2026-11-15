@@ -29,6 +29,7 @@ import traceback
 import threading
 import socket
 import select
+import signal
 import ssl
 import base64
 import hashlib
@@ -1488,10 +1489,23 @@ _MODEL_CONTEXT_WINDOWS: Dict[str, int] = {
     #   139332 token 的上下文纯 prefill 就要 175s，
     #   而 dsh 客户端 122.7s 就断开 → 客户端永远拿不到回复，
     #   同时该请求还占住串行锁 104~214s（日志里那些「串行排队 N 秒后放行」）。
-    # 48k 上限 → prefill 约 60s，能在客户端放弃前吐出首字。
-    # 之所以不担心丢上下文丢太多：48k 对这个 262144 物理窗口的模型仍是充裕的；
-    # 真正会爆的是「一路涨到 139k」这种失控场景。
-    "qwen3.8-flash-next": _env_num("TG_FLASH_CTX_CAP", 49152, minimum=16384, maximum=262144),
+    #
+    # 口径修正（2026-11-15 二次）：这个上限现在约束的是**发出的总 prompt**，
+    # 即 messages + tools + max_tokens + safety，而不再只约束 messages。
+    #   旧口径的漏洞：tools 数组（dsh 带 235 个工具，约 2 万 token）完全不计，
+    #   于是"设 48k 实际发 72k"（实测 65020~72648），上限形同虚设。
+    # 因此默认值从 49152 提到 73728，理由是这个数**恰好等于一直在跑、且延迟可接受
+    # 的实际总量**（实测 p=65020~72648，缓存命中 88~96%，ttft 5~12s），
+    # 提上去等于"把已经验证过的行为用真正的闸门锁住"，不引入延迟回归。
+    #
+    # 历史预算的算式（部署时按 T=20000 估算）：
+    #   avail = C - T = 53728
+    #   截短水位 = 0.7 × avail ≈ 37610
+    #   留给历史 ≈ 37610 - max_tokens(8192) - safety(4096) ≈ 25300 token
+    # 想留更多历史就直接调大 C，代价是最坏情况冷启动 prefill ≈ C/796 秒：
+    #   C=73728 → 93s（安全，客户端耐心 122s）
+    #   C=98304 → 123s（已越过客户端耐心，截短后那一轮必然超时，别这么配）
+    "qwen3.8-flash-next": _env_num("TG_FLASH_CTX_CAP", 73728, minimum=16384, maximum=262144),
 }
 
 
@@ -1501,11 +1515,61 @@ _MODEL_CONTEXT_WINDOWS: Dict[str, int] = {
 _CTX_TRUNC_TARGET = _env_num("TG_CTX_TRUNC_TARGET", 0.7, cast=float,
                              minimum=0.3, maximum=1.0)
 
+# 是否把 tools/functions 的固定开销计入上下文预算（默认开）。
+# 关掉它就退回 2026-11-15 之前的行为：上限只约束 messages，实际发出的 prompt
+# 会比上限多出一个工具表的大小（dsh 场景约 2 万）。留这个开关是为了在
+# "工具表异常巨大、把历史挤没了" 时可以立刻退回，而不必回滚代码。
+_CTX_COUNT_TOOLS = _env_num("TG_CTX_COUNT_TOOLS", 1, minimum=0, maximum=1)
+
 
 # ========== 上下文预算：token 估算 / 按轮裁剪 / 装进窗口 ==========
 # 这三个函数刻意放在模块级而不是内联进 do_POST：内联版本无法单测，
 # 而这段逻辑一旦算错就是「要么截过头丢上下文，要么压爆输出预算」，
 # 只能靠 tests/test_context_truncation.py 兜住。
+
+def _est_text_tokens(s: str) -> int:
+    """估算一段纯文本的 token 数（与 _est_msg_tokens 共用同一套标定常数）。
+
+    独立成函数是为了给 tools 数组复用：工具 schema 是 JSON，全 ASCII 为主，
+    若沿用旧的 len*1.1 会被高估近 4 倍，直接把历史砍光。
+    """
+    if not s:
+        return 0
+    # len(utf8) - len(str) = 多字节字符带来的额外字节；3 字节 CJK 每个贡献 2。
+    # 用 C 层编码替代逐字符 Python 循环，25 万字符的长上下文也不会拖慢请求。
+    _extra = len(s.encode("utf-8", "ignore")) - len(s)
+    _wide = _extra / 2.0                 # ≈ 非 ASCII 字符数（CJK / 全角）
+    _ascii = max(0.0, len(s) - _wide)
+    return max(1, int(_wide / 1.7 + _ascii / 3.8) + 1)
+
+
+def _est_tools_tokens(tools) -> int:
+    """估算 tools（或旧式 functions）数组占用的 token。
+
+    为什么必须计：这个开销是**每轮都发**的固定成本。dsh 挂了 235 个工具，
+    schema 约 2 万 token；2026-11-15 实测 TG_FLASH_CTX_CAP=49152 生效时，
+    上游真实 prompt 仍是 65020~72648 —— 差额就是这个数组。
+    不计入的后果是上限形同虚设：设 48k 实际发 72k，prefill 时间按 72k 算。
+
+    实现取舍：直接 json.dumps 后按文本估。逐字段递归统计也能做，但 dumps 会把
+    引号、逗号、括号这些结构字符一并计上（上游确实要为它们付 token），更准。
+    235 个工具 dumps 约 1~3ms，相对 10 秒量级的 prefill 可忽略。
+    """
+    if not tools:
+        return 0
+    if isinstance(tools, dict):          # 极少数客户端把 tools 传成映射
+        try:
+            tools = list(tools.values())
+        except Exception:
+            return 0
+    if not isinstance(tools, list):
+        return 0
+    try:
+        raw = json.dumps(tools, ensure_ascii=False, separators=(",", ":"))
+    except (TypeError, ValueError):
+        return 0
+    return _est_text_tokens(raw)
+
 
 def _est_msg_tokens(m: dict) -> int:
     """估算单条消息的 token 数。
@@ -1534,12 +1598,7 @@ def _est_msg_tokens(m: dict) -> int:
         return 4          # 未知结构，按固定开销计
     if not c:
         return max(1, _img_tokens)
-    # len(utf8) - len(str) = 多字节字符带来的额外字节；3 字节 CJK 每个贡献 2。
-    # 用 C 层编码替代逐字符 Python 循环，25 万字符的长上下文也不会拖慢请求。
-    _extra = len(c.encode("utf-8", "ignore")) - len(c)
-    _wide = _extra / 2.0                 # ≈ 非 ASCII 字符数（CJK / 全角）
-    _ascii = max(0.0, len(c) - _wide)
-    return max(1, int(_wide / 1.7 + _ascii / 3.8) + 1 + _img_tokens)
+    return max(1, _est_text_tokens(c) + _img_tokens)
 
 
 def _drop_oldest_turn(msgs: list) -> int:
@@ -1564,7 +1623,7 @@ def _drop_oldest_turn(msgs: list) -> int:
 
 def _fit_messages_to_budget(msgs: list, context: int, max_tokens: int,
                             min_max_tokens: int = 0, safety: int = 4096,
-                            target_ratio: float = 0.7) -> dict:
+                            target_ratio: float = 0.7, tool_tokens: int = 0) -> dict:
     """把 messages 按预算裁剪到能装进 context，返回决策结果（不改 max_tokens 之外的字段）。
 
     两条顺序都是踩过坑才定下来的：
@@ -1583,9 +1642,20 @@ def _fit_messages_to_budget(msgs: list, context: int, max_tokens: int,
        删到 70% 之后，接下来若干轮只是追加，前缀逐字节一致 → 命中率回到 99%，
        ttft 从 40s 量级回到 2s 量级。
 
-    返回 dict：{max_tokens, truncated, dropped_turns, prompt_tokens, squeezed}
+    返回 dict：{max_tokens, truncated, dropped_turns, prompt_tokens, squeezed,
+                tool_tokens, avail}
+
+    tool_tokens（2026-11-15 补）：
+      上下文预算必须扣掉 **每轮固定开销** 才算得对。dsh 带 235 个工具，schema 约
+      2 万 token，旧版完全没计——于是 TG_FLASH_CTX_CAP=49152 生效时，上游真实
+      prompt 仍是 65020~72648，上限形同虚设（prefill 按 72k 而不是 48k 计）。
+      扣掉之后 avail = context - tool_tokens，才是真正留给 messages 的空间。
     """
-    hard_max = context - safety
+    fixed = max(0, int(tool_tokens or 0))
+    # 固定开销吃掉整窗口的极端情形（工具表比上限还大）也要保住一个可用的窗口，
+    # 否则 hard_max 会变成负数，max_tokens 直接被算成 0，请求必然失败。
+    avail = max(safety + 512, context - fixed)
+    hard_max = avail - safety
     truncated = False
     dropped_turns = 0
 
@@ -1593,17 +1663,20 @@ def _fit_messages_to_budget(msgs: list, context: int, max_tokens: int,
         max_tokens = int(hard_max)
         truncated = True
 
-    # _cw//6 对 49152 恰好是 8192，正好等于工具调用预算，不额外挤压
+    # _out_floor 取 min(工具预算, context//6)：工具预算默认 8192，
+    # context//6 在 C=73728 时是 12288，min 之后仍是 8192，不会挤压工具调用。
+    # 用 context 而不是 avail 计算是有意的：输出预算是"客户端要多少"的语义，
+    # 不该因为工具表变大就跟着缩水（缩水的责任在删历史，不在压输出）。
     _out_floor = min(min_max_tokens or 1024, max(512, context // 6))
     budget = max(_out_floor, min(max_tokens, hard_max))
     prompt_tokens = sum(_est_msg_tokens(m) for m in msgs)
     squeezed = False
 
     # 触发仍看硬上限；一旦触发就删到滞回水位，且水位不能被压到"装不下输出预算"
-    target = max(int(context * target_ratio), budget + safety + 2048)
-    target = min(target, context)
+    target = max(int(avail * target_ratio), budget + safety + 2048)
+    target = min(target, avail)
 
-    if prompt_tokens + budget + safety > context:
+    if prompt_tokens + budget + safety > avail:
         while len(msgs) > 2 and prompt_tokens + budget + safety > target:
             n = _drop_oldest_turn(msgs)
             if n <= 0:
@@ -1611,8 +1684,8 @@ def _fit_messages_to_budget(msgs: list, context: int, max_tokens: int,
             prompt_tokens -= n
             dropped_turns += 1
             truncated = True
-        if prompt_tokens + budget + safety > context:
-            max_tokens = max(256, int(context - prompt_tokens - safety))
+        if prompt_tokens + budget + safety > avail:
+            max_tokens = max(256, int(avail - prompt_tokens - safety))
             squeezed = True
             truncated = True
 
@@ -1622,6 +1695,8 @@ def _fit_messages_to_budget(msgs: list, context: int, max_tokens: int,
         "dropped_turns": dropped_turns,
         "prompt_tokens": int(prompt_tokens),
         "squeezed": squeezed,
+        "tool_tokens": fixed,
+        "avail": int(avail),
     }
 
 def _spawn_client_watch(conn, on_gone, stop_evt, interval=0.5):
@@ -2738,6 +2813,83 @@ def _looks_broadcast_wedge(err_text: str) -> bool:
     return ("Cannot broadcast" in err_text) or ("Generation failed" in err_text)
 
 
+# ---------- 维护窗口识别（计划内重启 / 预热 / 内存保护） ----------
+# 为什么需要这一层：8090 的重启窗口约 40–60s，期间端口是关闭的，连接必然被拒。
+# 网关若把这种「自己人造成的短暂不可用」报成 502 bad_gateway，客户端看到的就是一条
+# 长得像故障的报错——查下去只会发现 Ollama 一直是好的、gmlx 只是刚重启完，白折腾。
+# 判定依据不靠猜：复用重启脚本自己的 flock 与内存看门狗的状态文件，这两个信号
+# 本来就是"谁正在动后端"的唯一真源。
+_START_FLASH_LOCK = os.path.expanduser("~/.ollama-token-gateway/start-flash.lock")
+_MEM_WD_STATE = os.path.expanduser("~/.ollama-token-gateway/logs/mem-watchdog.state.json")
+
+
+def _restart_in_progress() -> bool:
+    """start-flash.py 全程持有 flock：抢不到锁 = 正在重启/预热，抢得到 = 没人在动。
+
+    注意锁的"存在"不代表占用 —— flock 是随进程退出释放的咨询锁，锁文件常年存在。
+    必须真的去 try-lock 才能判定，不能看文件在不在。
+    """
+    try:
+        import fcntl
+        with open(_START_FLASH_LOCK, "a") as fh:
+            try:
+                fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                return True
+            try:
+                fcntl.flock(fh, fcntl.LOCK_UN)
+            except OSError:
+                pass
+    except OSError:
+        return False
+    return False
+
+
+def _mem_guard_draining(max_age_s: float = 120.0) -> bool:
+    """内存看门狗是否正按策略停着后端。心跳过期说明看门狗自己挂了 → 不下结论。"""
+    try:
+        with open(_MEM_WD_STATE, "r", encoding="utf-8") as fh:
+            st = json.load(fh)
+    except (OSError, ValueError):
+        return False
+    if not st.get("draining"):
+        return False
+    try:
+        return (time.time() - float(st.get("heartbeat") or 0)) <= max_age_s
+    except (TypeError, ValueError):
+        return False
+
+
+def _backend_hostport(host: str):
+    try:
+        p = urllib.parse.urlparse(host)
+        return (p.hostname or "127.0.0.1", p.port or 80)
+    except ValueError:
+        return None
+
+
+def _wait_backend_ready(host: str, cap_s: float = 60.0) -> bool:
+    """在重启窗口内等后端端口重新可连。
+
+    只等"能 accept"，不等"模型已加载"——加载是后台预热的，端口起来就能接请求，
+    让它在网关这层阻塞 60s，比回一个 502 让客户端整轮失败要划算。
+    等待过程中一旦发现重启已结束却仍连不上（= 真故障），立刻放弃，不无谓拖延。
+    """
+    hp = _backend_hostport(host)
+    if not hp:
+        return False
+    deadline = time.time() + max(0.0, cap_s)
+    while time.time() < deadline:
+        try:
+            with socket.create_connection(hp, timeout=1.0):
+                return True
+        except OSError:
+            if not _restart_in_progress():
+                return False
+            time.sleep(0.5)
+    return False
+
+
 def _maybe_restart_gmlx_for_wedge(err_text: str, host: str = ""):
     """检测到 broadcast 残留时，冷却窗内 fire-and-forget 重启 gmlx。
 
@@ -3209,6 +3361,95 @@ def check_qps(api_key: str, limit: int) -> bool:
         return True
 
 
+# ---------- 优雅停机（重启不再掐断在飞请求）----------
+# 历史行为：daemon_threads=True 且没有 SIGTERM 处理，进程一收到信号就没了，
+# 正在生成的流被硬切。客户端看到的是 "network request failed / WebSocket error"，
+# 而网关日志里什么都没有 —— 排查时会被引到网络上去。重启必须排队收尾。
+_REQ_INFLIGHT = 0
+_REQ_INFLIGHT_LOCK = threading.Lock()
+
+
+def _req_inflight_inc() -> None:
+    global _REQ_INFLIGHT
+    with _REQ_INFLIGHT_LOCK:
+        _REQ_INFLIGHT += 1
+
+
+def _req_inflight_dec() -> None:
+    global _REQ_INFLIGHT
+    with _REQ_INFLIGHT_LOCK:
+        _REQ_INFLIGHT = max(0, _REQ_INFLIGHT - 1)
+
+
+def _req_inflight() -> int:
+    with _REQ_INFLIGHT_LOCK:
+        return _REQ_INFLIGHT
+
+
+def _drain_on_exit_s() -> float:
+    """等多久让在飞请求自然结束。
+
+    默认 10s：覆盖大多数生成时长，同时把"只收到 SIGTERM、没人接手端口"这种
+    极端情形的停机窗口压到 10s 以内（kickstart -k 会立刻拉起新实例，端口秒级接管，
+    这条预算只是留给在飞请求收尾，不影响可用性）。
+    """
+    # 必须走 _env_num：这里是**停机路径**，写坏的 env（如 TG_DRAIN_ON_EXIT_S=10s）
+    # 若抛异常会让 SIGTERM 处理函数炸掉，进程既不退出也不收尾 —— 比不优雅更难查。
+    return _env_num("TG_DRAIN_ON_EXIT_S", 10.0, cast=float, minimum=0.0)
+
+
+def _install_graceful_stop(server) -> None:
+    """SIGTERM/SIGINT → 先关监听（端口立刻可被新实例接管），再等在飞请求收尾。
+
+    关键点：shutdown() 必须从另一个线程调用（主线程正卡在 serve_forever 里），
+    否则会自锁。真正的等待放在主线程 serve_forever 返回之后，避免两个线程抢着退出。
+    """
+    def _stop(signum, _frame):
+        name = signal.Signals(signum).name
+        def _shutdown():
+            try:
+                log(f"🛑 收到 {name}：停止接收新连接（端口立即释放），"
+                    f"等待在飞请求 {_req_inflight()} 个，上限 {_drain_on_exit_s():.0f}s")
+            except Exception:
+                pass
+            try:
+                server.shutdown()
+            except Exception:
+                pass
+            # 立刻放掉监听套接字：否则旧进程还占着 3000，新实例 bind 失败，
+            # 就会退化成"端口被占用 → 谁也没在服务"的死循环。
+            try:
+                server.server_close()
+            except Exception:
+                pass
+        threading.Thread(target=_shutdown, daemon=True, name="graceful-stop").start()
+
+    for _sig in (signal.SIGTERM, signal.SIGINT):
+        try:
+            signal.signal(_sig, _stop)
+        except (ValueError, OSError):
+            pass
+
+
+def _wait_inflight_drain() -> None:
+    """serve_forever 返回后调用：有界等待，超时就明确记账再走。"""
+    budget = _drain_on_exit_s()
+    if budget <= 0:
+        return
+    deadline = time.time() + budget
+    while time.time() < deadline and _req_inflight() > 0:
+        time.sleep(0.1)
+    left = _req_inflight()
+    try:
+        if left:
+            log(f"⚠️ 停机时有 {left} 个请求未完成，超出 {budget:.0f}s 等待预算，强制退出"
+                f"（极少数客户端会看到连接中断）")
+        else:
+            log("✅ 在飞请求已清空，正常退出")
+    except Exception:
+        pass
+
+
 # ---------- HTTP 请求处理器 ----------
 class GatewayHandler(http.server.BaseHTTPRequestHandler):
 
@@ -3223,7 +3464,12 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
         return self.client_address[0]
 
     def handle_one_request(self):
-        """全局兜底：捕获所有未处理异常，防止单个请求异常导致线程崩溃。"""
+        """全局兜底：捕获所有未处理异常，防止单个请求异常导致线程崩溃。
+
+        同时充当在飞计数的唯一挂接点：一次调用 = 一次完整的请求-响应，停机时
+        靠它判断"还能不能安全退出"。
+        """
+        _req_inflight_inc()
         try:
             super().handle_one_request()
         except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
@@ -3234,6 +3480,8 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                 self._send_error(500, "internal_error", "服务器内部错误")
             except Exception:
                 pass
+        finally:
+            _req_inflight_dec()
 
     def _send_json(self, data, status: int = 200, extra_headers: Optional[dict] = None):
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
@@ -5018,23 +5266,33 @@ iframe{{padding-top:0}}
                 body_bytes = json.dumps(original_req, ensure_ascii=False).encode("utf-8")
             # 裁剪决策统一收口在 _fit_messages_to_budget()（模块级，可单测）：
             # 先按轮删历史，实在装不下才压输出预算。这里只负责改请求 + 打日志。
+            # 工具表是每轮都发的固定开销，必须先从预算里扣掉，否则上限只约束 messages。
+            _tool_tokens = 0
+            if _CTX_COUNT_TOOLS:
+                _tool_tokens = _est_tools_tokens(
+                    original_req.get("tools") or original_req.get("functions")
+                )
             _fit = _fit_messages_to_budget(
                 _msgs, _cw, _max_tokens, _MIN_MAX_TOKENS or 0, safety=4096,
-                target_ratio=_CTX_TRUNC_TARGET,
+                target_ratio=_CTX_TRUNC_TARGET, tool_tokens=_tool_tokens,
             )
             _prompt_tokens = _fit["prompt_tokens"]
+            # 日志统一带上 msgs/tools 拆分：以后核对"上限是否生效"时，
+            # 直接看 prompt~X + tools~Y 是否落在 _cw 之内，不用再翻上游日志。
+            _split = (f"msgs~{_prompt_tokens}+tools~{_fit['tool_tokens']}"
+                      f"={_prompt_tokens + _fit['tool_tokens']}/{_cw}")
             if _fit["max_tokens"] != _max_tokens:
                 _max_tokens = _fit["max_tokens"]
                 original_req["max_tokens"] = _max_tokens
             if _fit["truncated"]:
                 body_bytes = json.dumps(original_req, ensure_ascii=False).encode("utf-8")
                 if _fit["dropped_turns"]:
-                    log(f"✂️  截短历史消息：删 {_fit['dropped_turns']} 轮 → prompt~{_prompt_tokens}, "
-                        f"max_tokens={_max_tokens} (context={_cw}) → {client_ip}")
+                    log(f"✂️  截短历史消息：删 {_fit['dropped_turns']} 轮 → {_split}, "
+                        f"max_tokens={_max_tokens} → {client_ip}")
                     original_req["messages"] = _msgs
                 if _fit["squeezed"]:
                     log(f"⚠️  历史已删无可删仍超限，压输出预算 → max_tokens={_max_tokens} "
-                        f"(prompt~{_prompt_tokens}, context={_cw}) → {client_ip}")
+                        f"({_split}) → {client_ip}")
 
 
         # ========= Rapid-MLX 半熔断延迟 =========
@@ -5131,6 +5389,17 @@ iframe{{padding-top:0}}
             if "tool" not in t:
                 return False
             return ("not support" in t) or ("unsupported" in t) or ("cannot use tool" in t)
+
+        # 维护窗口：正在重启/预热的后端会拒绝连接。与其立刻回 502 让客户端以为坏了，
+        # 不如把这段时间等过去再发请求（上限 TG_RESTART_WAIT_S，默认 60s）。
+        # 只在"有人正在动后端"时才等，正常故障（真崩了）不等，避免把故障拖成超时。
+        if upstream_host in RAPID_MLX_HOSTS and _restart_in_progress():
+            _wait_cap = _env_num("TG_RESTART_WAIT_S", 60, minimum=0)
+            _wait_t0 = time.time()
+            if _wait_backend_ready(upstream_host, _wait_cap):
+                log(f"🛠️ 后端重启窗口内等待 {time.time() - _wait_t0:.1f}s 后继续 | 来自:{client_ip}")
+            else:
+                log(f"⚠️ 后端重启窗口等待 {_wait_cap}s 仍未就绪 | {upstream_host} | 来自:{client_ip}")
 
         while True:
             resp = None
@@ -5259,17 +5528,39 @@ iframe{{padding-top:0}}
                     except self._CLIENT_GONE_ERRORS:
                         pass
                     return
-                log(f"❌ Ollama 连接失败 ({elapsed:.1f}s): {last_exc}")
-                # gmlx 崩溃（Connection refused）也要兜底重启：broadcast 错误往往先让
-                # gmlx 返回一个 500，紧接着进程崩掉变成 Connection refused。只靠上面
-                # 的 500 检测会漏掉"崩得很快、连 500 都没吐出来"的路径。
+                # 文案必须指向**真实的上游**：以前这里写死 OLLAMA_HOST，于是最常见的
+                # "gmlx 刚重启完、Ollama 一直好着"被报成"无法连接 Ollama (11434)"，
+                # 所有人（包括排查的人）都会被带到错的方向去查 11434。
                 _conn_reason = str(getattr(last_exc, "reason", "") or "")
-                if upstream_host in RAPID_MLX_HOSTS and ("refused" in _conn_reason.lower()
-                                                         or "ConnectionRefused" in _conn_reason):
-                    _maybe_restart_gmlx_for_wedge("Connection refused", upstream_host)
+                _refused = ("refused" in _conn_reason.lower()
+                            or "ConnectionRefused" in _conn_reason)
+                _is_mlx = upstream_host in RAPID_MLX_HOSTS
+                _where = "推理后端 gmlx" if _is_mlx else "Ollama"
+                log(f"❌ {_where} 连接失败 ({elapsed:.1f}s) @ {upstream_host}: {last_exc}")
+                # gmlx 真崩了的兜底重启不在这里做：tg_watchdog.py 已经在盯端口，
+                # 两边同时重启会互相打断。网关只负责把"维护窗口"和"真故障"区分开。
+                if _is_mlx and _refused and _mem_guard_draining():
+                    log("🧊 内存看门狗处于 drain（后端按策略停止），不代它重启")
+                    try:
+                        self._send_error(
+                            503, "memory_guard",
+                            f"内存保护中：看门狗已按策略停止 {upstream_host}，"
+                            f"内存回落后自动恢复，请稍后重试")
+                    except self._CLIENT_GONE_ERRORS:
+                        pass
+                    return
+                if _is_mlx and _refused and _restart_in_progress():
+                    log("🛠️ 重启窗口超时仍未就绪，按 503 告知（而非 502 故障）")
+                    try:
+                        self._send_error(
+                            503, "backend_restarting",
+                            f"推理后端正在重启/预热（{upstream_host}），请稍后重试")
+                    except self._CLIENT_GONE_ERRORS:
+                        pass
+                    return
                 try:
                     self._send_error(502, "bad_gateway",
-                                     f"无法连接 Ollama ({OLLAMA_HOST}): {str(last_exc)}")
+                                     f"无法连接{_where} ({upstream_host}): {str(last_exc)}")
                 except self._CLIENT_GONE_ERRORS:
                     pass
             return
@@ -6216,6 +6507,13 @@ def _model_refresh_loop():
 #
 # 单文件运行的兼容性：本模块可选。tg_watchdog.py 不在同目录时网关照常工作，
 # 只是失去自愈能力——/health 会明确报 reason，不静默降级。
+#
+# 实现在 <config_dir>/tools/ 下才是唯一一份：独立进程 supervisor.py 也用它。
+# 两份副本迟早漂移（症状是"手工起得动、自愈起不动"），所以这里显式把 tools
+# 放到 sys.path 最前面，而不是依赖"恰好同目录"。
+_TOOLS_DIR = str(CONFIG_DIR / "tools")
+if _TOOLS_DIR not in sys.path:
+    sys.path.insert(0, _TOOLS_DIR)
 try:
     import tg_watchdog as wd
 except Exception as _wd_import_err:  # noqa: BLE001
@@ -6230,7 +6528,8 @@ def _wd_gw_inflight() -> int:
 
 
 if wd is not None:
-    wd.configure(config_dir=CONFIG_DIR, log_fn=log, inflight_fn=_wd_gw_inflight)
+    wd.configure(config_dir=CONFIG_DIR, log_fn=log, inflight_fn=_wd_gw_inflight,
+                 drain_fn=_mem_guard_draining)
     WD_ENABLED = wd.WD_ENABLED
 else:
     WD_ENABLED = False
@@ -6245,7 +6544,12 @@ def _wd_snapshot() -> dict:
     if wd is None:
         return {"enabled": False,
                 "reason": f"tg_watchdog.py 未加载（{_WD_IMPORT_ERR}），自愈能力不可用"}
-    return wd.snapshot()
+    snap = wd.snapshot()
+    # readonly=True 表示这份只观察、不动作（停/起由 supervisor 负责）。
+    # 必须显式暴露：否则运维看到 /health 里 "state=would_restart" 会以为自愈坏了。
+    if isinstance(snap, dict):
+        snap["readonly"] = bool(getattr(wd, "WD_READONLY", False))
+    return snap
 
 
 def _watchdog_loop(targets: List[str]) -> None:
@@ -6325,11 +6629,15 @@ def main():
         GatewayHandler._refresh_model_caches(force=True)
     except Exception as e:
         log(f"⚠️ 启动时刷新模型清单失败: {type(e).__name__}: {e}")
+    _install_graceful_stop(server)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
+        # 走和 SIGTERM 同一条收尾路径：先放端口，再等在飞请求
         print("\n🛑 收到停止信号，退出中...")
-        server.shutdown()
+        threading.Thread(target=server.shutdown, daemon=True).start()
+    finally:
+        _wait_inflight_drain()
 
 
 if __name__ == "__main__":

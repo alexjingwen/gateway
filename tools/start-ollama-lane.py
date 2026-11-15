@@ -78,6 +78,19 @@ def main() -> int:
     if "--status" in sys.argv:
         return status()
 
+    # 与 start-flash.py 同一套串行化：supervisor（每 10s 巡检）和
+    # maintain-gateway.sh（每 30min）都可能来拉这个实例，并发启动会争同一端口。
+    # 下面那句 `already` 检查只能挡住"已经起好了"，挡不住"两边同时开始起"。
+    import fcntl
+    lock_path = os.path.expanduser("~/.ollama-token-gateway/start-ollama-lane.lock")
+    os.makedirs(os.path.dirname(lock_path), exist_ok=True)
+    lock_fh = open(lock_path, "w")
+    try:
+        fcntl.flock(lock_fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print(f"ℹ️ 已有启动在进行（{lock_path} 被占用），本次退出")
+        return 0
+
     already = api("/api/version") is not None
     if already and "--restart" not in sys.argv:
         print(f"ℹ️  :{PORT} 已在运行，无需重启（--restart 可强制）")

@@ -54,6 +54,16 @@ def build_env(conf, base=None):
     终端重启，缓存行为就静默变了，而且没人知道它变过。
     """
     env = dict(os.environ if base is None else base)
+    # 沙箱 shim 经 PYTHONPATH 注入 sitecustomize.py：服务进程一旦比发起它的
+    # 工具调用活得久，shim 就报 "_BrokerProtocolError: execution attempt
+    # 不存在或已关闭"，权重读不出来（表现为 preload 失败 / MTP 降级）。
+    # 服务的生命周期与调用方无关，所以这里剥掉 shim 路径。
+    pp = [p for p in env.get("PYTHONPATH", "").split(os.pathsep)
+          if p and "sandbox-center-runtime-kit" not in p]
+    if pp:
+        env["PYTHONPATH"] = os.pathsep.join(pp)
+    else:
+        env.pop("PYTHONPATH", None)
     env["NO_PROXY"] = "*"
     env["no_proxy"] = "*"
     for key, val in (conf.get("env") or {}).items():

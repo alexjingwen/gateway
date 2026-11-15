@@ -28,6 +28,7 @@
 - [mem-guard.mjs —— 设备级内存守卫](#mem-guardmjs--设备级内存守卫)
 - [运行时看门狗（内置自愈）](#运行时看门狗内置自愈)
 - [内存处置看门狗（mem-watchdog 与 supervisor）](#内存处置看门狗mem-watchdog-与-supervisor)
+- [重启与维护窗口：不再掐断在飞的流](#重启与维护窗口不再掐断在飞的流)
 - [故障排查 / 常见问题](#故障排查--常见问题)
 - [运维细节（日志 / 权限 / 轮转）](#运维细节日志--权限--轮转)
 - [自测 / Tests](#自测--tests)
@@ -1594,6 +1595,34 @@ tools/supervisor.py --selftest        # 离线回归（日志/状态重定向到
 > 自测**不再**写生产 `logs/supervisor.log` 与状态文件：早期版本会留下 `"src": "fake"` 的假记录，
 > 排查时被自己骗过一次。
 
+## 重启与维护窗口：不再掐断在飞的流
+
+`HTTPServer` 是 `daemon_threads=True`：收到 SIGTERM 直接 `sys.exit` 会把正在生成的那条流**硬切**在
+半路 —— 客户端看到的是一个"莫名其妙断掉"的 stream，而服务端日志里只有一行重启横幅，看不出有人在
+为中断买单。现在停机分两步：
+
+1. `_install_graceful_stop(server)` 接管 SIGTERM/SIGINT：先在**另一个线程**里 `shutdown()` +
+   `server_close()`（端口立刻可被新实例接管，重启的空窗从"权重冷启动"缩到"毫秒级"），
+   再等 `_req_inflight()` 归零，预算 `TG_DRAIN_ON_EXIT_S`（默认 10s，走 `_env_num` 校验）。
+2. 预算用完仍未归零就照常退出 —— 卡住的请求不该无限期挡住重启。
+
+重启**只走 `launchctl kickstart -k`**，不要手工 `kill -TERM`：kickstart 会立刻拉起新实例（同一份
+job 配置、同一份环境快照），而裸 kill 之后端口空着、**没有任何人接手**，等于把优雅停机的 10s 变成
+真实的 10s 停机。
+
+维护窗口内（后端正在重启 / 内存看门狗在 drain）网关返回 503 而不是硬着头皮转发：
+
+| 状态 | 判据 | 行为 |
+|---|---|---|
+| 后端重启中 | `start-flash.lock` 被占（flock **try-lock**，非阻塞） | `503 backend_restarting`，或短等至多 60s 后继续 |
+| 内存看门狗 drain 中 | `logs/mem-watchdog.state.json` 的 `draining` 且心跳新鲜 | `503 memory_guard`，且**不代看门狗重启** |
+
+502 的文案也改成指向真实上游（`推理后端 gmlx (…:8090)` / `Ollama (…:11434)`）—— 原先一律写
+"Ollama"，一次 8090 崩溃会让人去查错的进程。
+
+> 实测（`:3000` 上跑一条长流，同时 `kickstart -k`）：请求完整送达 246 chunks / 440 字，
+> 旧进程日志 `✅ 在飞请求已清空，正常退出`，新实例接管后 `launchctl runs` 只 +1（无 churn）。
+
 ## 故障排查 / 常见问题
 
 ### 模型列表只剩 `auto`，所有请求 502 `Connection refused`
@@ -2073,6 +2102,7 @@ python3 tools/mem-watchdog.py --temp-table  # 不进回归：打印 水位→τ�
 
 | 日期 | 提交 | 内容 |
 |---|---|---|
+| 2026-11-15 | 本次推送 | **仓库与生产对齐：维护窗口 + 优雅停机 + 启动脚本的沙箱剥离**。`token-gateway.py` 之前落后生产版 238 行 —— 含两块只在生产跑过、从未回推的改动：① **维护窗口**：`_restart_in_progress()` 用 `start-flash.lock` 的 flock **try-lock** 判断后端是否在重启，`_mem_guard_draining()` 读 `logs/mem-watchdog.state.json` 的 `draining` + 心跳新鲜度，两者命中都返回 503（`backend_restarting` / `memory_guard`）而不是硬转发；502 文案改为指向真实上游（`推理后端 gmlx (…:8090)` / `Ollama (…:11434)`），原先一律写 "Ollama"，一次 8090 崩溃会让人去查错的进程；顺手删掉 `_maybe_restart_gmlx_for_wedge("Connection refused")` 死代码。② **优雅停机**：`daemon_threads=True` + 无 SIGTERM 处理 = 重启硬切在飞的流，现改为先 `shutdown()`+`server_close()` 放端口、再等在飞请求归零，预算 `TG_DRAIN_ON_EXIT_S`（默认 10s）。实测长流完整送达 246 chunks / 440 字，旧进程 `✅ 在飞请求已清空，正常退出`，新实例接管、`runs` 只 +1。**顺带被自己的守卫抓到一处违规**：`_drain_on_exit_s()` 用裸 `float(os.environ…)` 读环境变量，违反 `test_env_guard.py` 的硬约束（所有数值 env 必须走 `_env_num`）—— 停机路径上写坏一个 env 会让 SIGTERM 处理函数抛异常，进程既不退出也不收尾，比不优雅更难查；改为 `_env_num(..., cast=float, minimum=0.0)`，`test_env_guard` 由 20/21 回到 **21/21**，并已部署生产（`kickstart -k`，runs 8→9）。③ `tools/start-flash.py` / `start-gateway.py` 剥掉沙箱 `sitecustomize` 的 `PYTHONPATH`（服务活得比发起它的工具调用久时，shim 报 `_BrokerProtocolError`，表现为权重读不出来 / preload 失败）；`start-ollama-lane.py` 补 flock 防并发启动。④ `deploy/maintain-gateway.sh` 三处修正：重启网关改 `launchctl kickstart -k`（原先手工跑 `start-gateway.py`，与 launchd 抢同一端口，实测症状是 `❌ 端口 3000 被占用` 且日志 pid 与真实监听者不一致）、新增 `1b` `supervisor.py --ensure` 心跳兜底、新增 `2b` 泳道实例 `:11436` 掉了就拉起。**丢弃一行未部署的 WIP**：仓库旧工作副本里的 `_LAST_CTX_SPLIT`（`/health` 的 `ctxBudget`，用于零噪音观测"贴着上限但没触发"）从没在生产跑过，本次以生产版为准丢弃，原文件备份在 `~/.ollama-token-gateway/backups/token-gateway.py.bak-ctxsplit-*`，要就单独合入并验证。 |
 | 2026-11-15 | 本次推送 | **内存看门狗加温度：从"过线/不过线"改成"愿意度"，并并入唯一 actor**。原分级是阶跃函数 —— 0.899 一点不动、0.901 立刻卸载，边界上要么迟钝要么冲动。新增温度 `τ = clamp01((crit-pct)/(crit-resume))**gamma`（`pct≥crit → τ=0` 结冰、`pct≤resume → τ=1` 自由），作用只在**回收侧**：① 退火带 `[warn,high)` 内卸载 Ollama 由 `p=(1-τ)**sharp`（sharp=2）抽签，0.85→0.35、0.89→0.60、0.90 起恒 1；② 卸载冷却随温度伸缩 `180×(0.4+0.6τ)`（72–180s）。**不变式**：温度只给提前量，不降低硬动作门槛 —— `stop_backend` 仍要 crit 连续 3 次 + 15min 冷却，退火带内再"愿意"也不会停 103GB 后端，否则一次采样噪声就是一次停服；温度也不参与 resume 侧拉起。可观测：日志/状态带 `temp`/`temp_p`，`--temp-table` 打印对照表，`--no-temp` 做 A/B。新增 `tools/mem-watchdog.py`（策略库，`--selftest` 29 项含 16 项温度用例）与 `tools/supervisor.py`（唯一 actor：内存处置 + 活性巡检，drain 时 `tg_watchdog` 让路 `state=held`，`--selftest` 18 项），`tg_watchdog.py` 同步到 413 行（新增 `drain_fn` / `WD_READONLY` / 每目标重启命令）。真机对照：同水位 0.42–0.43、同一 `qwen2.5vl:3b` 驻留，`--crit 0.995` → τ=1.0/p=0 不动手；`--crit 0.40` → τ=0/p=1 真卸载（`/api/ps` 由有到空）。顺带修掉自测污染：`supervisor --selftest` 原先直接写生产 `logs/supervisor.log` 与状态文件（留下 `"src":"fake"` 的假记录，排查时被自己骗），现重定向到临时目录；生产日志里 10 条历史假记录已清并留 `.bak-fake`。 |
 | 2026-11-14 | 本次推送 | **找回丢失的「💾 系统资源」面板**（整机内存 / Metal 占用 / 进程 RSS Top 8）。它当初只加在生产副本、没有回推仓库，于是 12:42 用仓库版部署（API key 优先级那轮）时整块约 300 行被覆盖，**且不报任何错** —— 面板少一张卡片、`/api/admin/status` 少一个 `system` 字段，其它一切正常，所以直到人工发现才暴露。恢复方式不是「重写一遍」：从 `token-gateway.py.bak.20261114-124234` 按行段提取（采集 202 行 + CSS 18 行 + DOM 4 行 + 渲染 67 行 + 注入 1 行 + `import ctypes`），逐段带边界断言合并回当前版（当前版已含 `_PrioSerialGate`，不能整体回滚），合并后 5755 → 6051 行。顺带发现进程列表在受限环境会返回空（`libproc` 与 `ps` 是同一份内核数据，但 `ps` 常被沙箱禁掉，所以这里坚持用 `libproc`）。新增 `tests/test_system_metrics.py` 27 项，盯**链路四段**（采集 → status 注入 → sysCard DOM → renderSys 调用），少一段即红 —— 这类「静默消失」只能靠断言防。真机读数核对：内存 274.9GB / 已用 69.7% / GPU 99% / llama-server 80.3GB。 |
 | 2026-11-14 | 本次推送 | **串行锁也认优先级：补上 VIP 在主路径上的盲区**。上一版把优先级接进泳道队列与并发槽，但 `auto` 解析出真实模型后**不走 LanePool**，并发槽（默认 10）通常也不满——于是 VIP 与普通请求唯一相遇的地方是 `_proxy_serialized` 里那把 `threading.Semaphore`，而它唤醒顺序不可控、不认优先级。线上表现：`⏳ ... 串行排队 74.1s 后放行` 全是等这把锁，配了 `priority: 100` 也完全空转。改为 `_PrioSerialGate`（ticket + Condition + `_prio_turn`），判定点仍是**同一处**，只是锁这一层传 `strict_tie=True`：锁只有一把、排头必然用得上，所以同级也严格按到场顺序（泳道队列不传——那里排头可能用不上刚空出的那条 lane）。顺带修了 `_prio_turn` 的同级乱序：之前只有在"排头优先级严格更高"时才让路，同级多个线程被 `notify_all` 一起醒来后谁抢到算谁，docstring 承诺的"同级按到场顺序"其实没实现。观测：`/api/admin/lanes` 新增 `serial_gates`（哪个 `host\|model` 被占、几个在等、最高优先级、等最久多久），日志 `⏩ 优先级 100 插队拿到串行锁 <key>（等 0.50s，跳过 N 个等待者）`。端到端（隔离实例走非泳道路径，1.5s/请求）：A 占锁 1.51s → **C Alex(100) 3.02s** → B Open(0) 4.54s，C 后到 0.5s 先完成。新增 `tests/test_serial_priority.py` 30 项，`tests/test_serial_lock.py` 随闸门类型迁移更新为 26 项。 |

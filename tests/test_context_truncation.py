@@ -52,7 +52,8 @@ def check_true(name, cond, detail=""):
 def load_module(src_path):
     """从源码抽真实函数定义后 exec（不是复制逻辑），保证测的是要上线的那份代码。"""
     tree = ast.parse(open(src_path, encoding="utf-8").read())
-    wanted = {"_est_msg_tokens", "_drop_oldest_turn", "_fit_messages_to_budget"}
+    wanted = {"_est_msg_tokens", "_est_text_tokens", "_est_tools_tokens",
+              "_drop_oldest_turn", "_fit_messages_to_budget"}
     nodes = [n for n in tree.body
              if isinstance(n, ast.FunctionDef) and n.name in wanted]
     found = {n.name for n in nodes}
@@ -191,6 +192,61 @@ m_loose = build_session(12, pad=8000)
 fit(m_loose, 49152, 8192, 8192, target_ratio=1.0)
 check_true("无滞回时保留更多历史（水位更贴近上限）", len(m_loose) >= len(prefix),
            f"loose={len(m_loose)} hysteretic={len(prefix)}")
+
+print("\n⑤ tools 固定开销必须计入预算（2026-11-15 后续修正）")
+est_tools = NS["_est_tools_tokens"]
+# 造一份与 dsh 同量级的工具表：235 个工具，每个约 320 字符 schema。
+# 这是实测反推出来的规模：dsh 带 235 个工具时，上游 prompt 比 messages 估算多出
+# 约 20000 token（65020~72648 的实测值减去 messages 部分）。
+def build_tools(n, per=324):
+    out = []
+    for i in range(n):
+        params = {"type": "object",
+                  "properties": {"arg": {"type": "string", "description": "d" * 40}},
+                  "required": ["arg"]}
+        name = "tool_%03d" % i
+        desc = ("Do something useful number %d for the caller. " % i) * 2
+        # 用 description 补齐到 per 字符附近，贴近真实 schema 的体量
+        pad = max(0, per - len(name) - len(desc) - 120)
+        out.append({"type": "function",
+                    "function": {"name": name, "description": desc + "x" * pad,
+                                 "parameters": params}})
+    return out
+
+_tools = build_tools(235)
+_t_tok = est_tools(_tools)
+check_true(f"235 个工具估算 {_t_tok} token，落在 12000~32000（实测约 20000）",
+           12000 <= _t_tok <= 32000, f"est={_t_tok}")
+check("空 tools → 0", est_tools(None), 0)
+check("空列表 → 0", est_tools([]), 0)
+check("非法类型不炸 → 0", est_tools("not-a-list"), 0)
+
+# 关键：同一份会话，计入 tools 后必须裁得更狠，且总量真的收敛到上限内
+m_no = build_session(12, pad=8000)
+r_no = fit(m_no, 49152, 8192, 8192, tool_tokens=0)
+m_yes = build_session(12, pad=8000)
+r_yes = fit(m_yes, 49152, 8192, 8192, tool_tokens=_t_tok)
+check_true("计入 tools 后保留的历史更少", len(m_yes) < len(m_no),
+           f"with_tools={len(m_yes)} without={len(m_no)}")
+check_true("计入 tools 后总占用真的收敛到上限内",
+           r_yes["prompt_tokens"] + r_yes["tool_tokens"] + r_yes["max_tokens"] + 4096 <= 49152,
+           f"{r_yes['prompt_tokens']}+{r_yes['tool_tokens']}+{r_yes['max_tokens']}+4096")
+check("avail = context - tool_tokens", r_yes["avail"], 49152 - _t_tok)
+
+# 旧行为的对照：不计 tools 时，留给 messages 的空间仍是整个上限，
+# 于是"上限"就管不住真实发了多少 —— 实际总量会超出一个工具表的量（这正是要修的 bug）。
+# 这里断言的是**被授予的空间**而不是某个 fixture 的实际占用：按整轮删历史会向下
+# 过冲，实际 prompt 未必顶到上限，但闸门放行的天花板确实被突破了。
+check("不计 tools 时留给 messages 的空间 = 整个上限", r_no["avail"], 49152)
+check_true("不计 tools 时天花板被突破工具表那么多（复现原缺陷）",
+           r_no["avail"] + _t_tok > 49152,
+           f"avail={r_no['avail']}+tools={_t_tok}")
+
+# 极端兜底：工具表比上限还大时不能算出负数 max_tokens
+m_odd = build_session(4, pad=2000)
+r_odd = fit(m_odd, 49152, 8192, 8192, tool_tokens=60000)
+check_true("工具表超过上限时仍给出可用的 max_tokens（≥256）", r_odd["max_tokens"] >= 256, r_odd)
+check_true("工具表超过上限时不抛异常且有 avail 下限", r_odd["avail"] >= 4096 + 512, r_odd)
 
 print(f"\n{'=' * 50}\n通过 {PASS} / 失败 {FAIL}")
 sys.exit(1 if FAIL else 0)
