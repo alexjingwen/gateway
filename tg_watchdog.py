@@ -69,6 +69,12 @@ WD_BACKOFF_MAX_S = _env_num("TG_WD_BACKOFF_MAX", 1800, minimum=60)
 WD_STABLE_RESET_S = _env_num("TG_WD_STABLE_RESET", 300, minimum=60)
 WD_RESTART_TIMEOUT_S = _env_num("TG_WD_RESTART_TIMEOUT", 300, minimum=60)
 
+# 只观察不动手：网关进程内那份巡检用它 —— 一个系统里只允许一个"真正会停/起进程"的
+# 决策者（由 supervisor.py 担任），网关这份只负责把状态喂给 /health。
+# 两边都是 actor 时，它们会各自判死、各自拉起，互相打断对方的重启。
+WD_READONLY = os.environ.get("TG_WD_READONLY", "0").strip().lower() in (
+    "1", "true", "yes", "on")
+
 _LOCK = threading.Lock()
 STATES: Dict[str, dict] = {}
 
@@ -77,12 +83,21 @@ _CONFIG_DIR: Optional[pathlib.Path] = None
 _LOG_FN: Optional[Callable[[str], None]] = None
 _INFLIGHT_FN: Optional[Callable[[], int]] = None
 _RESTART_SCRIPT: Optional[pathlib.Path] = None
+_DRAIN_FN: Optional[Callable[[], bool]] = None
+# 每个巡检目标各自的拉起命令：8090 走 start-flash.py、3000 走 start-gateway.py。
+# 早先只有一个 _RESTART_SCRIPT，多目标时会拿同一份命令去拉所有服务（拉错服务比不拉更糟）。
+_RESTART_CMD: Dict[str, List[str]] = {}
 
 
 def configure(*, config_dir=None, log_fn=None, inflight_fn=None,
-              restart_script=None) -> None:
-    """接上宿主项目的四个外部依赖。不调用也能跑（退化模式）。"""
-    global _CONFIG_DIR, _LOG_FN, _INFLIGHT_FN, _RESTART_SCRIPT
+              restart_script=None, drain_fn=None, restart_cmd=None) -> None:
+    """接上宿主项目的外部依赖。不调用也能跑（退化模式）。
+
+    drain_fn 回答「现在是不是有人按计划停着后端」。内存看门狗在内存触顶时会主动
+    停掉 gmlx 放内存，那属于**计划内关机**；本看门狗若照常判死后拉起，等于把它刚
+    放掉的内存又抢回来，两边互相打架，而且把 OOM 风险重新引回来。
+    """
+    global _CONFIG_DIR, _LOG_FN, _INFLIGHT_FN, _RESTART_SCRIPT, _DRAIN_FN
     if config_dir is not None:
         _CONFIG_DIR = pathlib.Path(config_dir).expanduser()
     if log_fn is not None:
@@ -91,6 +106,10 @@ def configure(*, config_dir=None, log_fn=None, inflight_fn=None,
         _INFLIGHT_FN = inflight_fn
     if restart_script is not None:
         _RESTART_SCRIPT = pathlib.Path(restart_script).expanduser()
+    if drain_fn is not None:
+        _DRAIN_FN = drain_fn
+    if restart_cmd:
+        _RESTART_CMD.update({k: [str(x) for x in v] for k, v in restart_cmd.items()})
 
 
 def log(msg: str) -> None:
@@ -194,9 +213,15 @@ def restart(base: str, st: dict) -> bool:
     刻意不在这里重建命令行：启动参数的事实来源是 flash-runtime.json，
     复制一份进看门狗迟早会漂移（症状是「手工起得动、自愈起不动」）。
     """
-    script = _RESTART_SCRIPT or (
-        (_CONFIG_DIR / "tools" / "start-flash.py") if _CONFIG_DIR is not None else None)
-    if script is None or not script.exists():
+    cmd = _RESTART_CMD.get(base)
+    if cmd:
+        script = pathlib.Path(cmd[1]) if len(cmd) > 1 else None
+    else:
+        script = _RESTART_SCRIPT or (
+            (_CONFIG_DIR / "tools" / "start-flash.py") if _CONFIG_DIR is not None else None)
+        if script is not None:
+            cmd = [sys.executable, str(script), "--timeout", str(WD_RESTART_TIMEOUT_S)]
+    if not cmd or script is None or not script.exists():
         log(f"🚑 看门狗想重启 {base}，但找不到启动脚本 {script}")
         return False
     env = dict(os.environ)
@@ -212,8 +237,7 @@ def restart(base: str, st: dict) -> bool:
                  f"（第 {attempt} 次，原因：{st.get('last_error')}）=====\n")
         fh.flush()
         proc = subprocess.Popen(
-            [sys.executable, str(script), "--timeout", str(WD_RESTART_TIMEOUT_S)],
-            stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+            cmd, stdout=fh, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
             start_new_session=True, env=env, close_fds=True)
         fh.close()  # 子进程已继承 fd，父进程这份关掉免得每次重启漏一个句柄
         log(f"🚑 {base} 不可用（{st.get('last_error')}），已拉起重启脚本 pid {proc.pid}"
@@ -277,6 +301,30 @@ def tick(base: str) -> None:
         reason = f"端口无监听（连续 {st['fails']} 次探测失败）"
 
     st["last_error"] = reason
+
+    # 计划内停机优先：内存看门狗正在 drain 时，后端"死"是它主动造成的。
+    # 这里只记账不动手（也不动 next_attempt），等 drain 结束后下一拍自然会重启。
+    if _DRAIN_FN is not None:
+        try:
+            held = bool(_DRAIN_FN())
+        except Exception:                      # 判定函数自己出错不该拖垮看门狗
+            held = False
+        if held:
+            st["state"] = "held"
+            st["last_error"] = f"{reason}（内存保护中，暂不重启）"
+            return
+
+    if WD_READONLY:
+        # 只观察：把"本应重启"记进状态，绝不动进程。日志只在状态跃迁时打一次，
+        # 否则每 20s 一条会把真正的告警淹掉。
+        if st["state"] != "would_restart":
+            log(f"👀 {base} 应重启（{reason}），只观察不动作"
+                f"（TG_WD_READONLY=1，停/起归 supervisor）")
+        st["state"] = "would_restart"
+        st["fails"] = 0
+        st["next_attempt"] = now + WD_GRACE_S
+        return
+
     st["restarts"] += 1
     delay = min(WD_BACKOFF_BASE_S * (2 ** (st["restarts"] - 1)), WD_BACKOFF_MAX_S)
     st["next_attempt"] = now + max(delay, WD_GRACE_S)

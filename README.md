@@ -2,7 +2,7 @@
 
 `gateway` 是一个**单文件主程序 + 一个可选模块、纯 Python 标准库**实现的 OpenAI 兼容 token 网关，面向**本地局域网 / Tailscale 内网**使用：统一代理 Ollama 与 Rapid-MLX 上游，做 per-key 配额 / QPS / 限流，并提供 Web 管理台与 `/api/admin/*` 管理接口。附带 `mem-guard.mjs` 设备内存守卫。
 
-- **服务端**：`token-gateway.py`（无第三方依赖，Python 3.10+）；看门狗实现独立在 `tg_watchdog.py`（365 行，零依赖，可直接搬到别的项目）
+- **服务端**：`token-gateway.py`（无第三方依赖，Python 3.10+）；看门狗实现独立在 `tg_watchdog.py`（413 行，零依赖，可直接搬到别的项目）
 - **auto 虚拟模型**：客户端把 `model` 设为 `auto`，由网关按**请求分档 + 多维加权**从本地池里挑最合适的模型（短问答走小模型、复杂任务上大模型，被占用时自动让位），免去手动切换。两个可用硬约束：`TG_AUTO_DEEP_ONLY` 让贵模型只在深度档参与、`TG_MODEL_PARAMS` 覆写参数量（详见 [auto 虚拟模型](#auto-虚拟模型自动分配)）
 - **内置运行时看门狗**：上游模型服务（Ollama / gmlx）挂了由网关自己拉起，**不需要第二个守护进程**；判据是连续 N 次探测失败而非单次超时，有在飞请求时阈值自动翻倍（详见 [运行时看门狗](#运行时看门狗内置自愈)）
 - **配置样例**：`config.example.json`（真实 `config.json` 含密钥，被 `.gitignore` 排除）
@@ -27,6 +27,7 @@
 - [管理面板：💾 系统资源（内存 / 显存 / 进程 RSS）](#管理面板-系统资源内存--显存--进程-rss)
 - [mem-guard.mjs —— 设备级内存守卫](#mem-guardmjs--设备级内存守卫)
 - [运行时看门狗（内置自愈）](#运行时看门狗内置自愈)
+- [内存处置看门狗（mem-watchdog 与 supervisor）](#内存处置看门狗mem-watchdog-与-supervisor)
 - [故障排查 / 常见问题](#故障排查--常见问题)
 - [运维细节（日志 / 权限 / 轮转）](#运维细节日志--权限--轮转)
 - [自测 / Tests](#自测--tests)
@@ -1381,7 +1382,7 @@ launchctl unload ~/Library/LaunchAgents/com.user.memguard.plist
 
 ### 实现与复用：`tg_watchdog.py` 可以直接拿走
 
-看门狗的实现是**独立文件 `tg_watchdog.py`**（365 行，纯标准库，Python 3.9+），网关只是把它挂在一个后台线程上。它有自己的状态机、自己的测试，**不 import 网关的任何东西**——所以想复用时不需要理解这个 4000 行的网关。
+看门狗的实现是**独立文件 `tg_watchdog.py`**（413 行，纯标准库，Python 3.9+），网关只是把它挂在一个后台线程上。它有自己的状态机、自己的测试，**不 import 网关的任何东西**——所以想复用时不需要理解这个 4000 行的网关。
 
 最小的复用路径：
 
@@ -1502,6 +1503,96 @@ launchd 负责**网关自己**的存活（`KeepAlive`），看门狗负责**上�
 **别给 gmlx 也挂 launchd**——两个托管方会抢同一个 `:8090`，症状是"起来了又被打下去"。模型服务的启动参数唯一事实来源是 `flash-runtime.json`，只有看门狗读它。
 
 本机若 launchd 的加作业路径又出问题，用 `tools/start-gateway.py` 兜底（见下方「launchd 加作业报 EIO」）。
+
+## 内存处置看门狗（mem-watchdog 与 supervisor）
+
+`mem-guard.mjs` 只看不动（采样 + 告警），`tg_watchdog.py` 只管上游活不活。**内存真要被吃穿时，
+没人敢停那个占 103.7GB 的进程** —— 这就是这两个文件的缺口。
+
+事故背景（2026-11-15 09:27）：125B 常驻（权重 103.7GB）+ APC 缓存 + Ollama 同时保活 27B，设备余量被吃穿，
+内核 `watchdogd` 91 秒未签到 → **整机 panic 重启**；期间 8090 停摆、prefill 从 6216 tok/s 塌到 0.5–6 tok/s。
+gmlx 自己的 governor 只在**进程内**算账（`GMLX_GOV_RESERVE_GB` 已收到 85），看不见别的进程抢内存，
+必须有人在进程外兜底。
+
+### 分级处置
+
+| 水位（活动监视器口径） | 动作 |
+|---|---|
+| ≥ 0.85 `warn` | 退火带：按温度决定是否提前卸载 Ollama（见下节） |
+| ≥ 0.90 `high` | 卸载 Ollama 常驻模型（`/api/generate keep_alive=0`，最便宜的回收），冷却 72–180s（随温度） |
+| ≥ 0.94 `crit` | **连续 3 次** → SIGTERM 停 gmlx（放掉 103.7GB 权重与 KV），进入 drain，冷却 15 分钟 |
+| drain 中 ≤ 0.72 `resume` | 连续 2 次 → 走 `tools/start-flash.py` 拉起，冷却 15 分钟 |
+| 8090 连续 3 次不在监听 | 不是自己停的 → 走 `tools/start-flash.py` 兜底拉起 |
+
+两个读数上的硬要求（都是踩出来的）：
+
+- **双信源取大者**：本机 `vm_stat` 会间歇性抽风（实测 wired 从 133GiB 掉到 3GiB、持续数秒又回来，
+  同一时刻 shell 与脚本一起偏低）。所以每拍同时读本地 `vm_stat` 与网关 `/api/admin/status` 的
+  `system.mem`（`host_statistics64` 口径），取使用量大的那个 —— 看门狗宁可早动手，不可晚动手。
+  三个计数器缺一个、或读数越过物理内存，直接判 `unknown` 不动手。
+- **判定用三样本中位数**：单拍噪声推不动判定；`raw_pct` 与平滑后的 `pct` 都写进日志。
+
+### 温度：把"过线/不过线"变成"愿意度"
+
+上表原本是阶跃函数：0.899 一点不动，0.901 立刻卸载 —— 边界上要么迟钝、要么冲动。加一个温度 τ ∈ [0,1]：
+
+```
+τ = ((crit - pct) / (crit - resume)) ** gamma        # clamp 到 [0,1]
+     pct ≥ crit   → τ = 0    结冰：动手不犹豫
+     pct ≤ resume → τ = 1    自由：不过线就不碰进程
+```
+
+τ 越低（内存越满），越倾向于把内存还回来，落在两个具体作用上：
+
+| 作用 | 规则 |
+|---|---|
+| 退火带 `[warn, high)` 提前回收 | 卸载 Ollama 的概率 `p = (1-τ)**sharp`（默认 sharp=2）。0.85 时 p≈0.35，0.89 时 p≈0.60，0.90 起恒为 1 |
+| 卸载冷却随温度伸缩 | `冷却 = 180 × (0.4 + 0.6×τ)`，τ=0 时 72s，τ=1 时 180s |
+
+**不变式（改这条就是拆安全网）**：温度只给"提前量"，**不降低硬动作门槛**。`stop_backend` 仍然要求
+crit 连续 3 次 + 15 分钟冷却；退火带内无论多愿意都不会停 103GB 的后端 —— 否则一次采样噪声就能变成
+一次停服。温度也**不参与** resume 侧拉起，起进程只认滞回条件。
+
+```bash
+tools/mem-watchdog.py --temp-table                    # 水位 -> τ -> 意愿 -> 冷却 对照表（不动进程）
+tools/mem-watchdog.py --temp-table --temp-gamma 2.0   # gamma>1：更早变冷、更早回收
+tools/supervisor.py --daemon --no-temp                # 关掉温度做 A/B（退回纯阈值，仍记录 τ）
+```
+
+日志与状态文件都带 `temp`（当前 τ）与 `temp_p`（这一拍的卸载意愿），可以直接看它为什么动/不动。
+
+真机对照（同一水位 0.42–0.43、同一个 `qwen2.5vl:3b` 驻留，只挪动锚点）：
+
+| 实验 | 参数 | τ | 意愿 p | 结果 |
+|---|---|---|---|---|
+| 热端 | `--crit 0.995 --resume 0.60` | 1.0 | 0.00 | 无动作，模型仍在 `/api/ps` |
+| 冷端 | `--crit 0.40 --resume 0.10` | 0.0 | 1.00 | 卸载 `qwen2.5vl:3b`，`/api/ps` 变空 |
+
+### 为什么合并成一个 actor
+
+原先两套各自为政：网关进程内的 `tg_watchdog`（线程，每 20s 探 8090）+ 独立的 `mem-watchdog`（内存触顶停
+8090）。两者都能停/起**同一个**进程，而且都住在被守护的对端旁边 —— 网关一挂，网关里那份看门狗跟着消失，
+**最需要它的时候恰好没有**。
+
+现在只有一个 `tools/supervisor.py`：一个进程、每 10s 一拍、一份状态文件（`logs/mem-watchdog.state.json`，
+名字保留是因为网关读它判 drain）。会师点只有一处 —— 内存策略 drain 时 `tg_watchdog` 让路（`state=held`），
+不跟它抢，否则刚放掉的 103GB 会被立刻抢回来。
+
+- 只接管"没人管"的：**8090** 与 **11436**。3000 由 launchd 守（`KeepAlive Crashed`），
+  把它加进来就是造第二个 actor，实测症状是「端口 3000 被占用」。显式拒绝写死在 `resolve_targets()`。
+- `stop/start` 一律走 `tools/start-flash.py`（自带单例 flock 与健康轮询），不自己 `kill`。
+- 每个动作有冷却，停/起各自 ≥15 分钟；`supervisor` 自己上不了 launchd（本机 `bootstrap` 对新 job 一律 EIO），
+  兜底是维护任务每 30min 跑一次 `supervisor.py --ensure`（心跳 >60s 就重拉）。
+
+```bash
+tools/supervisor.py --status          # 心跳、水位、温度、各目标状态机
+tools/supervisor.py --once            # 只判定不动手（加 --apply 才动）
+tools/supervisor.py --daemon          # 常驻（默认会动手；要观察用 --dry-run）
+tools/supervisor.py --selftest        # 离线回归（日志/状态重定向到临时目录，不污染生产）
+```
+
+> 自测**不再**写生产 `logs/supervisor.log` 与状态文件：早期版本会留下 `"src": "fake"` 的假记录，
+> 排查时被自己骗过一次。
 
 ## 故障排查 / 常见问题
 
@@ -1963,9 +2054,12 @@ python3 tools/bench-gptoss.py       # 需要真实模型：多模型并发对照
 python3 tools/start-ollama-lane.py  # 泳道专属 Ollama 实例（:11436，NUM_PARALLEL=2）：起 / --restart / --status
 python3 tools/verify-watchdog.py --yes  # 端到端自愈：真 kill -9 上游并等它回来（会中断服务；不带 --yes 为只读）
 python3 tools/mirror-from-github.py --dest ~/gateway-repo  # 用 API 重建本地工作副本（逐 blob 校验 sha）
+python3 tools/mem-watchdog.py --selftest  # 内存策略：分级 / 双信源 / 中位数 / 温度（29 项，不碰真机）
+python3 tools/supervisor.py --selftest    # 唯一 actor：内存 + 活性 + drain 让路 + 温度接线（18 项，不碰真机）
+python3 tools/mem-watchdog.py --temp-table  # 不进回归：打印 水位→τ→意愿→冷却 对照表
 ```
 
-二十二个脚本都可通过环境变量改指向：
+脚本都可通过环境变量改指向（`TG_SRC` / `TG_PY` / `TG_SRC_OLD`）：
 
 | 变量 | 作用 |
 |---|---|
@@ -1979,6 +2073,7 @@ python3 tools/mirror-from-github.py --dest ~/gateway-repo  # 用 API 重建本�
 
 | 日期 | 提交 | 内容 |
 |---|---|---|
+| 2026-11-15 | 本次推送 | **内存看门狗加温度：从"过线/不过线"改成"愿意度"，并并入唯一 actor**。原分级是阶跃函数 —— 0.899 一点不动、0.901 立刻卸载，边界上要么迟钝要么冲动。新增温度 `τ = clamp01((crit-pct)/(crit-resume))**gamma`（`pct≥crit → τ=0` 结冰、`pct≤resume → τ=1` 自由），作用只在**回收侧**：① 退火带 `[warn,high)` 内卸载 Ollama 由 `p=(1-τ)**sharp`（sharp=2）抽签，0.85→0.35、0.89→0.60、0.90 起恒 1；② 卸载冷却随温度伸缩 `180×(0.4+0.6τ)`（72–180s）。**不变式**：温度只给提前量，不降低硬动作门槛 —— `stop_backend` 仍要 crit 连续 3 次 + 15min 冷却，退火带内再"愿意"也不会停 103GB 后端，否则一次采样噪声就是一次停服；温度也不参与 resume 侧拉起。可观测：日志/状态带 `temp`/`temp_p`，`--temp-table` 打印对照表，`--no-temp` 做 A/B。新增 `tools/mem-watchdog.py`（策略库，`--selftest` 29 项含 16 项温度用例）与 `tools/supervisor.py`（唯一 actor：内存处置 + 活性巡检，drain 时 `tg_watchdog` 让路 `state=held`，`--selftest` 18 项），`tg_watchdog.py` 同步到 413 行（新增 `drain_fn` / `WD_READONLY` / 每目标重启命令）。真机对照：同水位 0.42–0.43、同一 `qwen2.5vl:3b` 驻留，`--crit 0.995` → τ=1.0/p=0 不动手；`--crit 0.40` → τ=0/p=1 真卸载（`/api/ps` 由有到空）。顺带修掉自测污染：`supervisor --selftest` 原先直接写生产 `logs/supervisor.log` 与状态文件（留下 `"src":"fake"` 的假记录，排查时被自己骗），现重定向到临时目录；生产日志里 10 条历史假记录已清并留 `.bak-fake`。 |
 | 2026-11-14 | 本次推送 | **找回丢失的「💾 系统资源」面板**（整机内存 / Metal 占用 / 进程 RSS Top 8）。它当初只加在生产副本、没有回推仓库，于是 12:42 用仓库版部署（API key 优先级那轮）时整块约 300 行被覆盖，**且不报任何错** —— 面板少一张卡片、`/api/admin/status` 少一个 `system` 字段，其它一切正常，所以直到人工发现才暴露。恢复方式不是「重写一遍」：从 `token-gateway.py.bak.20261114-124234` 按行段提取（采集 202 行 + CSS 18 行 + DOM 4 行 + 渲染 67 行 + 注入 1 行 + `import ctypes`），逐段带边界断言合并回当前版（当前版已含 `_PrioSerialGate`，不能整体回滚），合并后 5755 → 6051 行。顺带发现进程列表在受限环境会返回空（`libproc` 与 `ps` 是同一份内核数据，但 `ps` 常被沙箱禁掉，所以这里坚持用 `libproc`）。新增 `tests/test_system_metrics.py` 27 项，盯**链路四段**（采集 → status 注入 → sysCard DOM → renderSys 调用），少一段即红 —— 这类「静默消失」只能靠断言防。真机读数核对：内存 274.9GB / 已用 69.7% / GPU 99% / llama-server 80.3GB。 |
 | 2026-11-14 | 本次推送 | **串行锁也认优先级：补上 VIP 在主路径上的盲区**。上一版把优先级接进泳道队列与并发槽，但 `auto` 解析出真实模型后**不走 LanePool**，并发槽（默认 10）通常也不满——于是 VIP 与普通请求唯一相遇的地方是 `_proxy_serialized` 里那把 `threading.Semaphore`，而它唤醒顺序不可控、不认优先级。线上表现：`⏳ ... 串行排队 74.1s 后放行` 全是等这把锁，配了 `priority: 100` 也完全空转。改为 `_PrioSerialGate`（ticket + Condition + `_prio_turn`），判定点仍是**同一处**，只是锁这一层传 `strict_tie=True`：锁只有一把、排头必然用得上，所以同级也严格按到场顺序（泳道队列不传——那里排头可能用不上刚空出的那条 lane）。顺带修了 `_prio_turn` 的同级乱序：之前只有在"排头优先级严格更高"时才让路，同级多个线程被 `notify_all` 一起醒来后谁抢到算谁，docstring 承诺的"同级按到场顺序"其实没实现。观测：`/api/admin/lanes` 新增 `serial_gates`（哪个 `host\|model` 被占、几个在等、最高优先级、等最久多久），日志 `⏩ 优先级 100 插队拿到串行锁 <key>（等 0.50s，跳过 N 个等待者）`。端到端（隔离实例走非泳道路径，1.5s/请求）：A 占锁 1.51s → **C Alex(100) 3.02s** → B Open(0) 4.54s，C 后到 0.5s 先完成。新增 `tests/test_serial_priority.py` 30 项，`tests/test_serial_lock.py` 随闸门类型迁移更新为 26 项。 |
 | 2026-11-14 | 本次推送 | **API key 优先级：高优先级可以插队**。泳道只有 3 个位置，第 4 个开始排队；排队本身是设计，但之前只有先来后到 —— 后台批处理先到就能把交互请求挡在后面。现在 key 配置多一个 `priority`（整数，缺省 0）：`>0` 插队、`0` 与旧行为一致、`<0` 主动让路。**只认配置、不接受请求头自报**（能自报就等于人人 VIP）。两个落点：① 泳道队列 —— `LanePool.acquire(priority=)` 把优先级写进排队登记簿，判定只在 `_prio_turn` 一处，高优先级越过先到的低优先级去拿刚空出来的泳道；② 全局并发槽 —— `_acquire_conc_slot` 让 VIP 槽满时有界等待（`TG_KEY_PRIO_WAIT`，默认 6s），普通请求仍立刻 429。**防饿死**：让路有窗口 `TG_LANE_PRIO_HOLD`（默认 10s），过后恢复先来后到 —— 慢可以，饿死不行。观测：响应头 `X-TG-Priority`、`/api/admin/lanes` 的 `priority.waiters` 与 `metrics.prio_inserts/prio_holds`、日志 `⏩ …插队拿到泳道…` / `⏳ …等并发槽…`。端到端（隔离实例 + 假上游，单泳道 0.9s/请求）：普通 A 0.91s → **VIP C 1.52s** → 普通 B 2.57s，C 比 B 晚到 0.15s 却先完成。新增 `tests/test_key_priority.py` 34 项；管理 UI 与 `POST /api/admin/keys` 可设该字段。 |
