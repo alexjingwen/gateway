@@ -15,6 +15,7 @@
 | 面板 | `ollama-panel.py` + plist |
 | OpenAI 兼容代理 | `ollama-openai-proxy.py` + plist |
 | 维护任务 | `maintain-gateway.sh` + `gateway.maintain.plist` |
+| dsh 守护 | `dsh-self-heal.sh`（每 60s 巡检 + 每日真打探测；网关地址与密钥读 `~/.dsh/env`，脚本内无 key） |
 | 安装脚本 | `install-ollama-service.sh`、`install-proxy.sh`、`configure-openwebui.sh` |
 | 模型工具 | `merge_gguf_v2.py` |
 | 网络 | `ipv6-ddns.py` |
