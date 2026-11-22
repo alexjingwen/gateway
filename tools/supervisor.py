@@ -46,18 +46,17 @@ LOG = LOGS / "supervisor.log"
 LOCK = BASE / "supervisor.lock"
 
 FLASH = "http://127.0.0.1:8090"                     # 大模型后端（内存大户）
-GATEWAY = "http://127.0.0.1:3000"                   # 网关：**归 launchd 管，这里不碰**
+GATEWAY = "http://127.0.0.1:3000"                   # 网关（前端入口）
 LANE = "http://127.0.0.1:11436"                     # 泳道实例（gpt-oss）
 
-# 只接管"没人管"的服务。2026-11-15 实测托管关系（launchctl print gui/503/...）：
-#   com.token-gateway.server  running   → 3000 由 launchd 守（KeepAlive Crashed，死亡约 10s 拉起）
-#   com.ollama.custom         running   → 11434 由 launchd 守
-#   com.ollama.panel          running
-#   com.ollama.gateway.maintain         → 每 1800s 跑一次维护（日志轮转/日报/顺带看一眼泳道）
-#   com.user.memguard / com.llama.flash-next  未加载
-# 8090 与 11436 没有任何常驻守护 —— 这才是 supervisor 该补的洞。
-# 把 3000 加进来 = 造第二个 actor，实测症状是"端口 3000 被占用"，两个进程互相抢监听。
-DEFAULT_TARGETS = [FLASH, LANE]
+# 2026-11-22 变更：3000 不再由 launchd 守 —— `com.token-gateway.server` 的 plist 与 launchd 里的
+# 缓存环境变量互相打架（改 plist 不生效；旧 job 在 `spawn scheduled` 状态每 ~10s 抢一次 3000，
+# 一有重启窗口就抢先起来）。bootout 后 bootstrap 恒定 EIO，本机无法再纳管，于是 job 移除，
+# 3000 改由本进程兜底。原来"把 3000 加进来 = 造第二个 actor"的结论只对**launchd 在托管**时成立。
+#
+# 仍然保留互斥：若发现 launchd 里的同名 job 又被加载（别人手工 bootstrap 回来），
+# `resolve_targets()` 会自动把 3000 让出去，绝不两边同时抢监听。
+DEFAULT_TARGETS = [FLASH, LANE, GATEWAY]
 
 
 # ─────────────────────────── 载入两个引擎 ───────────────────────────
@@ -103,6 +102,34 @@ def wd_engine():
 
 
 # ─────────────────────────────── 日志 ───────────────────────────────
+_WRITE_FAIL = {"n": 0, "last": 0.0, "err": ""}
+
+
+def _report_write_failure(where: str, err: OSError) -> None:
+    """文件写入失败必须可见。
+
+    为什么不能静默：2026-11-22 实测，supervisor 在沙箱内被拉起时 `open()` 被 broker 拒绝，
+    `log()` 与 `write_state()` 双双走 `except OSError: pass` —— 进程照常打 stdout、照常读内存、
+    照常做判定，但日志与心跳停在启动那一秒，18 分钟没人发现（`--status` 报 heartbeat 1051s，
+    而 stdout 还在每秒输出）。看门狗最危险的失效不是崩溃，而是"看起来活着、实际写不了、
+    也拉不起进程"。
+
+    这里只做一件事：每分钟最多一次打到 stdout（fd 已继承，不经过 broker），并累计次数。
+    """
+    _WRITE_FAIL["n"] += 1
+    _WRITE_FAIL["err"] = f"{type(err).__name__}: {err}"
+    now = time.time()
+    if now - _WRITE_FAIL["last"] < 60:
+        return
+    _WRITE_FAIL["last"] = now
+    print(json.dumps({
+        "t": time.strftime("%Y-%m-%dT%H:%M:%S"),
+        "level": "write_failed", "where": where,
+        "err": _WRITE_FAIL["err"], "suppressed": _WRITE_FAIL["n"] - 1,
+        "hint": "文件写入被拒（常见于在沙箱内启动）：判定仍在跑，但日志/心跳不会更新",
+    }, ensure_ascii=False), flush=True)
+
+
 def log(rec: dict, echo: bool = True) -> None:
     rec = {"t": time.strftime("%Y-%m-%dT%H:%M:%S"), **rec}
     line = json.dumps(rec, ensure_ascii=False)
@@ -114,8 +141,8 @@ def log(rec: dict, echo: bool = True) -> None:
             os.replace(LOG, LOG.with_suffix(".log.1"))
         with open(LOG, "a", encoding="utf-8") as f:
             f.write(line + "\n")
-    except OSError:
-        pass
+    except OSError as e:
+        _report_write_failure("log", e)
 
 
 def write_state(rec: dict) -> None:
@@ -127,8 +154,9 @@ def write_state(rec: dict) -> None:
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(body, f, ensure_ascii=False)
         os.replace(tmp, STATE)
-    except OSError:
-        pass
+    except OSError as e:
+        # 心跳写不进去 = `--ensure` 会认为我死了；必须让它可见（见 _report_write_failure）。
+        _report_write_failure("state", e)
 
 
 # ───────────────────────── 目标 → 拉起命令 ─────────────────────────
@@ -149,6 +177,23 @@ def restart_cmd_map() -> dict:
     return out
 
 
+def _launchd_owns_gateway() -> bool:
+    """launchd 里是否还挂着一个管 3000 的 job。
+
+    为什么要查：`bootstrap` 在本机恒定 EIO，但 `bootout` 之后仍可能被别的脚本/手工加载回来。
+    真出现那种情况，两边都以为自己在守 3000，重启窗口就是互相抢监听。宁可让出去。
+    只读查询，失败（launchctl 不存在 / 非 macOS）一律当作"没人管"。
+    """
+    if sys.platform != "darwin":
+        return False
+    try:
+        r = subprocess.run(["launchctl", "print", f"gui/{os.getuid()}/com.token-gateway.server"],
+                           capture_output=True, timeout=5)
+        return r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def resolve_targets(arg: str | None) -> list[str]:
     if arg:
         ts = [t.strip().rstrip("/") for t in arg.split(",") if t.strip()]
@@ -156,10 +201,11 @@ def resolve_targets(arg: str | None) -> list[str]:
         env = (os.environ.get("SUP_TARGETS") or "").strip()
         ts = ([t.strip().rstrip("/") for t in env.split(",") if t.strip()]
               if env else list(DEFAULT_TARGETS))
-    # 明确拒绝已经有人守的目标：否则又是两个 actor 抢同一件事。
-    if GATEWAY in ts:
+    # 只让出"确实有人守"的目标。launchd 的 job 已移除，所以默认保留 3000；
+    # 万一 job 又被加载回来，就让出去，避免两个 actor 抢同一个监听端口。
+    if GATEWAY in ts and _launchd_owns_gateway():
         log({"level": "warn",
-             "msg": f"{GATEWAY} 由 launchd 守护（KeepAlive Crashed），supervisor 不接管，已忽略"})
+             "msg": f"{GATEWAY} 仍由 launchd job com.token-gateway.server 托管，supervisor 不接管"})
         ts = [t for t in ts if t != GATEWAY]
     return ts
 

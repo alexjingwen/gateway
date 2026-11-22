@@ -129,6 +129,18 @@ TG_DISABLE_HTTPS=1 TG_PORT=3000 python3 token-gateway.py
 > 启动横幅打印的是**实际生效值**，不是原始字符串——所以看到 `文本 900s` 就说明 `600s` 没被采信。
 
 ### macOS 后台运行（launchd）
+
+> **2026-11-22 变更：3000 不再由 launchd 托管。** 本机 `bootstrap` 对新 job 恒定 EIO，改 plist
+> 后 env 也刷不进去（launchd 沿用加载时的快照），而旧 job 停在 `spawn scheduled` 状态，
+> 每 ~10s 试一次、一有重启窗口就抢先占住 3000 —— 症状是"模型明明部署了却 404"（新泳道不在旧 env 里）。
+> 现在 job 已 `bootout`，3000 由 `tools/supervisor.py` 守护（连续 3 次探测失败 → 调
+> `start-gateway.py` 拉起，实测 50s 恢复）；plist **保留在磁盘上只作 `start-gateway.py` 的
+> 环境变量来源**，不再 `launchctl load`。`~/.dsh/dsh-self-heal.sh` 里对应的
+> `ensure_service "com.token-gateway.server"` 与 `kickstart` 两处已注释 —— 否则它每 5 分钟会
+> 用 `launchctl load` 把 job 装回来，两个 actor 又开始抢端口。
+> 下面的内容保留为**回退方案**：若要让 launchd 重新接管，先取消那两处注释、关掉 supervisor 的
+> GATEWAY 目标，再按以下步骤装载。
+
 仓库内含 `com.token-gateway.server.plist` 模板：
 ```bash
 cp com.token-gateway.server.plist ~/Library/LaunchAgents/
@@ -223,7 +235,7 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.token-gateway.server
 
 | 档位 | 判定条件（任一深度信号命中即深度；否则满足全部轻量条件即轻量；其余常规） | 理想参数量 |
 |---|---|---|
-| `light` 轻量 | 文本 ≤ `auto_tier_light_chars`（默认 400 字符）且消息 ≤ 3 条且 `max_tokens` ≤ 1024（或不填） | 8B |
+| `light` 轻量 | 文本 ≤ `auto_tier_light_chars`（默认 400 字符）且消息 ≤ 3 条且 `max_tokens` ≤ 1024（或不填） | 4B |
 | `standard` 常规 | 不满足轻量，也没有深度信号 | 30B |
 | `deep` 深度 | 带图、带 `tools`/`functions`、文本 ≥ `auto_tier_deep_chars`（默认 3000 字符）、`max_tokens` ≥ 2048、消息 ≥ 8 条 | 122B |
 
@@ -235,8 +247,8 @@ score = Σ (wᵢ × fᵢ) / Σ wᵢ
 
 | 因子 | 含义 | 默认权重 | 打分方式（0~1） |
 |---|---|---|---|
-| `tier` | **分档适配** | **0.30** | 模型参数量与本档理想值的**对数距离高斯衰减** `exp(-d²/2σ²)`，σ = 0.35/0.55/0.70（轻/常/深）；深度档只惩罚「偏小」，更大的模型同样算贴合 |
-| `quality` | **绝对质量** | **0.30** | 参数量在候选池内的对数位置归一化；参数量取 Ollama `details.parameter_size`，缺失时解析模型名（`A10B` 激活参数会被忽略） |
+| `tier` | **分档适配** | **0.50** | 模型参数量与本档理想值的**对数距离高斯衰减** `exp(-d²/2σ²)`，σ = 0.35/0.55/0.70（轻/常/深）；深度档只惩罚「偏小」，更大的模型同样算贴合 |
+| `quality` | **绝对质量** | **0.05** | 参数量在候选池内的对数位置归一化；参数量取 Ollama `details.parameter_size`，缺失时解析模型名（`A10B` 激活参数会被忽略） |
 | `pref` | 显式优先 | 0.15 | `global.auto_quality` 表内第 1 位 1.0，之后 `0.85^i`；未配置该表时此因子整体剔除 |
 | `quant` | 量化保真 | 0.10 | `F32/BF16/F16 = 1.0 → Q8 ≈ 0.67 → Q4 ≈ 0.17 → Q3/Q2 = 0` |
 | `speed` | **实测速度** | **0.30** | `tau/(tau+t)`，t 为该模型在**同 prompt 规模桶**内的实测耗时中位数（`tau` 默认 10s）；桶内不足 12 条样本时返回中性 0.40，**不用参数量猜** |
@@ -1152,6 +1164,63 @@ curl -s -X POST http://127.0.0.1:11434/api/generate \
    （125B 98→52、gpt-oss 105→48），总墙钟反而比"两条 + 排队"更长。加之前先跑
    `tools/bench-pool.py --n 3` 和 `--n 5` 对比。
 
+### 三档路由：llama-server 直挂两条泳道（2026-11-22）
+
+`auto` 现在真正有三个可落点：**4B（轻量）/ 30B-A3B（常规）/ 125B（深度）**。前两个不再走 Ollama，
+而是由 `llama-server` 直接挂 GGUF —— 这不是"省事"的选择，是实测唯一能保住吞吐的路径。
+
+| 泳道 | 模型 | 别名 | 端口 | 体积 |
+|---|---|---|---|---|
+| `mid` | Qwen3-30B-A3B Q4_K_M | `qwen3-30b-a3b` | 11437 | 18.56 GB |
+| `light` | Qwen3-4B Q4_K_M | `qwen3-4b` | 11438 | 2.50 GB |
+
+启动参数：`-c 32768 -np 1 -fa on -b 512 -ub 512 --jinja`。**刻意不加 `--no-warmup`**：
+首请求会吃 6.10s 的 Metal kernel 编译，改为启动期预热后降到 0.41s。
+
+为什么不用 Ollama 托管：它的兼容层不接受 `-fa on -b 512`，且 Qwen3 在其下默认开 MTP draft 与
+thinking —— 27B 从 30.0 tok/s 掉到 12.5 tok/s。原生 `llama-server` 保留全部参数，A3B 实测
+107–109 tok/s（Q4_K_M、24 token 短答）。
+
+**只加泳道不会生效**：`TG_LANES` 里的上游原先根本没进 `auto`，四处同源缺陷，漏一处就前功尽弃：
+
+1. 候选池只枚举 Ollama 与 MLX 主机 → 新增 `LanePool.model_hosts()`；
+2. `_ollama_model_exists` 白名单同源缺失 → auto 刚选中就被自己的 404 拦掉；
+3. `_resolve_upstream` 无泳道映射 → 显式点名被发往 `:11434`，上游回 "model not found"，看起来像没部署；
+4. `/v1/models`、`/api/tags` 不列举泳道模型 → 客户端只能猜名字。
+
+**分档参数**（`global.auto_*`，本机取值）：
+
+```json
+"auto_quality": ["qwen3.8-flash-next", "qwen3-30b-a3b", "qwen3-4b"],
+"auto_tier_ideals": [4, 30, 122],
+"auto_weights": {"tier": 0.50, "quality": 0.05, "speed": 0.30, "pref": 0.15, "quant": 0.10}
+```
+
+三处调整各有原因：`auto_quality` 非空时候选池被**硬收窄到表内**（原先只有 flash，日志恒为
+"1 个候选"，分档再好也只能选 125B）；`quality` 因子是候选池内参数量的对数位置，**无条件奖励最大模型**，
+与轻量档语义直接冲突，故压到 0.05；轻量档理想值 8 → 4，否则 4B 永远差一个对数距离。
+
+**实测（本机）**：轻量命中 `qwen3-4b` 综合 0.677–0.752；459 字符以上进常规命中 `qwen3-30b-a3b` 0.721；
+带工具的深档命中 `qwen3.8-flash-next` 0.893。27B 已进 `auto_exclude`，显式调用仍 200（回退路径保留）。
+
+运维命令：
+
+```bash
+python3 ~/.ollama-token-gateway/tools/start-local-lanes.py --status   # 两条泳道健康
+python3 ~/.ollama-token-gateway/tools/start-gateway.py               # 重启网关
+```
+
+三个坑：
+
+- **`max_tokens` 会被抬到下限**：`_min_max_tokens_for()` 对推理模型给 1024/2048 的预算，
+  传 `max_tokens: 8` 实际仍生成上百 token（Qwen3 默认 thinking）。量吞吐时用上游返回的
+  `timings.predicted_per_second`，别看墙钟。
+- **分档按字符算，中文 1 字 = 1 char**：`auto_tier_light_chars=400` 对应约 400 个汉字，
+  凭"看起来很长"估会低估档位。
+- **`speed` 因子冷启动按 0.40 中性计权**：新泳道约需一周实测样本才校准到真实值；
+  这段时间里分档（0.50）与偏好（0.15）才是主导项。
+
+
 ## 配置字段速查
 
 `config.json` 顶层三块：`keys` / `global` / `admin`（以 `_comment` 开头的键为自由备注，服务端忽略）。完整样例见 [`config.example.json`](config.example.json)。
@@ -1579,11 +1648,16 @@ tools/supervisor.py --daemon --no-temp                # 关掉温度做 A/B（�
 名字保留是因为网关读它判 drain）。会师点只有一处 —— 内存策略 drain 时 `tg_watchdog` 让路（`state=held`），
 不跟它抢，否则刚放掉的 103GB 会被立刻抢回来。
 
-- 只接管"没人管"的：**8090** 与 **11436**。3000 由 launchd 守（`KeepAlive Crashed`），
-  把它加进来就是造第二个 actor，实测症状是「端口 3000 被占用」。显式拒绝写死在 `resolve_targets()`。
+- 目标：**8090**、**11436**、**3000**。3000 原先归 launchd，2026-11-22 job 移除后（原因见
+  「macOS 后台运行」）改由这里兜底：连续 3 次探测失败 → 调 `tools/start-gateway.py` 拉起，
+  实测 50s 恢复，恢复后 `/v1/models` 里 `qwen3-30b-a3b` / `qwen3-4b` 仍在（env 来自 plist，未丢泳道）。
+  `resolve_targets()` 保留互斥：一旦发现 launchd 里又出现同名 job，就把 3000 让出去，绝不两边抢监听。
 - `stop/start` 一律走 `tools/start-flash.py`（自带单例 flock 与健康轮询），不自己 `kill`。
 - 每个动作有冷却，停/起各自 ≥15 分钟；`supervisor` 自己上不了 launchd（本机 `bootstrap` 对新 job 一律 EIO），
   兜底是维护任务每 30min 跑一次 `supervisor.py --ensure`（心跳 >60s 就重拉）。
+- **写文件失败必须可见**：`log()` / `write_state()` 的 `except OSError` 原先静默放过。实测在沙箱内
+  被拉起时 `open()` 会被 broker 拒绝，进程照常打 stdout、照常判定，但日志与心跳停在启动那一秒，
+  18 分钟没人发现。现在失败会每分钟往 stdout 打一条 `level=write_failed`（fd 已继承，不经 broker）。
 
 ```bash
 tools/supervisor.py --status          # 心跳、水位、温度、各目标状态机
@@ -2102,6 +2176,7 @@ python3 tools/mem-watchdog.py --temp-table  # 不进回归：打印 水位→τ�
 
 | 日期 | 提交 | 内容 |
 |---|---|---|
+| 2026-11-22 | 本次推送 | **三档路由落地，外加把 3000 的守护权从 launchd 收回**。`auto` 现在真正有三个落点：256 字符短问答 → `qwen3-4b`（综合 0.748）、459 字符 → `qwen3-30b-a3b`（0.721）、带工具深档 → `qwen3.8-flash-next`（0.893）。两条新泳道由 `llama-server` 直挂 GGUF（`mid` :11437 / `light` :11438，`-c 32768 -np 1 -fa on -b 512 -ub 512 --jinja`），不走 Ollama 是因为兼容层不接受 `-fa on -b 512` 且默认开 MTP/thinking —— 27B 从 30.0 掉到 12.5 tok/s。只加泳道不生效，四处同源缺陷必须一起补：`LanePool.model_hosts()` 进候选池、`_ollama_model_exists` 白名单并集、`_resolve_upstream` 泳道映射、`/v1/models` 与 `/api/tags` 列举。分档参数调为 `tier .50 / quality .05 / speed .30 / pref .15 / quant .10`、轻量理想 4B、`auto_quality` 补三档 —— 原先是「候选被表收窄到 1 个」叠加「quality 无条件奖励最大模型」，必然落 125B。**3000 的守护权**：旧 launchd job 停在 `spawn scheduled`、每 10s 抢一次端口且 env 是加载时快照（`bootstrap` 恒定 EIO，改 plist 刷不进），已 `bootout`，改由 `supervisor.py` 纳入 GATEWAY 目标；真机 `kill -9` 验证 50s 自愈，恢复后 `qwen3-30b-a3b` / `qwen3-4b` 仍在 `/v1/models`。`resolve_targets()` 保留互斥：发现同名 launchd job 就让路。`~/.dsh/dsh-self-heal.sh` 的两处重装/重启调用已注释（否则每 5 分钟装回来）。顺带修掉一个静默失效：`log()` / `write_state()` 原先 `except OSError: pass`，沙箱内被拉起时写文件被拒，进程照常判定、日志与心跳却停在启动那一秒（实测 18 分钟无人发现），现在每分钟打一条 `write_failed`。 |
 | 2026-11-15 | 本次推送 | **仓库与生产对齐：维护窗口 + 优雅停机 + 启动脚本的沙箱剥离**。`token-gateway.py` 之前落后生产版 238 行 —— 含两块只在生产跑过、从未回推的改动：① **维护窗口**：`_restart_in_progress()` 用 `start-flash.lock` 的 flock **try-lock** 判断后端是否在重启，`_mem_guard_draining()` 读 `logs/mem-watchdog.state.json` 的 `draining` + 心跳新鲜度，两者命中都返回 503（`backend_restarting` / `memory_guard`）而不是硬转发；502 文案改为指向真实上游（`推理后端 gmlx (…:8090)` / `Ollama (…:11434)`），原先一律写 "Ollama"，一次 8090 崩溃会让人去查错的进程；顺手删掉 `_maybe_restart_gmlx_for_wedge("Connection refused")` 死代码。② **优雅停机**：`daemon_threads=True` + 无 SIGTERM 处理 = 重启硬切在飞的流，现改为先 `shutdown()`+`server_close()` 放端口、再等在飞请求归零，预算 `TG_DRAIN_ON_EXIT_S`（默认 10s）。实测长流完整送达 246 chunks / 440 字，旧进程 `✅ 在飞请求已清空，正常退出`，新实例接管、`runs` 只 +1。**顺带被自己的守卫抓到一处违规**：`_drain_on_exit_s()` 用裸 `float(os.environ…)` 读环境变量，违反 `test_env_guard.py` 的硬约束（所有数值 env 必须走 `_env_num`）—— 停机路径上写坏一个 env 会让 SIGTERM 处理函数抛异常，进程既不退出也不收尾，比不优雅更难查；改为 `_env_num(..., cast=float, minimum=0.0)`，`test_env_guard` 由 20/21 回到 **21/21**，并已部署生产（`kickstart -k`，runs 8→9）。③ `tools/start-flash.py` / `start-gateway.py` 剥掉沙箱 `sitecustomize` 的 `PYTHONPATH`（服务活得比发起它的工具调用久时，shim 报 `_BrokerProtocolError`，表现为权重读不出来 / preload 失败）；`start-ollama-lane.py` 补 flock 防并发启动。④ `deploy/maintain-gateway.sh` 三处修正：重启网关改 `launchctl kickstart -k`（原先手工跑 `start-gateway.py`，与 launchd 抢同一端口，实测症状是 `❌ 端口 3000 被占用` 且日志 pid 与真实监听者不一致）、新增 `1b` `supervisor.py --ensure` 心跳兜底、新增 `2b` 泳道实例 `:11436` 掉了就拉起。**丢弃一行未部署的 WIP**：仓库旧工作副本里的 `_LAST_CTX_SPLIT`（`/health` 的 `ctxBudget`，用于零噪音观测"贴着上限但没触发"）从没在生产跑过，本次以生产版为准丢弃，原文件备份在 `~/.ollama-token-gateway/backups/token-gateway.py.bak-ctxsplit-*`，要就单独合入并验证。 |
 | 2026-11-15 | 本次推送 | **内存看门狗加温度：从"过线/不过线"改成"愿意度"，并并入唯一 actor**。原分级是阶跃函数 —— 0.899 一点不动、0.901 立刻卸载，边界上要么迟钝要么冲动。新增温度 `τ = clamp01((crit-pct)/(crit-resume))**gamma`（`pct≥crit → τ=0` 结冰、`pct≤resume → τ=1` 自由），作用只在**回收侧**：① 退火带 `[warn,high)` 内卸载 Ollama 由 `p=(1-τ)**sharp`（sharp=2）抽签，0.85→0.35、0.89→0.60、0.90 起恒 1；② 卸载冷却随温度伸缩 `180×(0.4+0.6τ)`（72–180s）。**不变式**：温度只给提前量，不降低硬动作门槛 —— `stop_backend` 仍要 crit 连续 3 次 + 15min 冷却，退火带内再"愿意"也不会停 103GB 后端，否则一次采样噪声就是一次停服；温度也不参与 resume 侧拉起。可观测：日志/状态带 `temp`/`temp_p`，`--temp-table` 打印对照表，`--no-temp` 做 A/B。新增 `tools/mem-watchdog.py`（策略库，`--selftest` 29 项含 16 项温度用例）与 `tools/supervisor.py`（唯一 actor：内存处置 + 活性巡检，drain 时 `tg_watchdog` 让路 `state=held`，`--selftest` 18 项），`tg_watchdog.py` 同步到 413 行（新增 `drain_fn` / `WD_READONLY` / 每目标重启命令）。真机对照：同水位 0.42–0.43、同一 `qwen2.5vl:3b` 驻留，`--crit 0.995` → τ=1.0/p=0 不动手；`--crit 0.40` → τ=0/p=1 真卸载（`/api/ps` 由有到空）。顺带修掉自测污染：`supervisor --selftest` 原先直接写生产 `logs/supervisor.log` 与状态文件（留下 `"src":"fake"` 的假记录，排查时被自己骗），现重定向到临时目录；生产日志里 10 条历史假记录已清并留 `.bak-fake`。 |
 | 2026-11-14 | 本次推送 | **找回丢失的「💾 系统资源」面板**（整机内存 / Metal 占用 / 进程 RSS Top 8）。它当初只加在生产副本、没有回推仓库，于是 12:42 用仓库版部署（API key 优先级那轮）时整块约 300 行被覆盖，**且不报任何错** —— 面板少一张卡片、`/api/admin/status` 少一个 `system` 字段，其它一切正常，所以直到人工发现才暴露。恢复方式不是「重写一遍」：从 `token-gateway.py.bak.20261114-124234` 按行段提取（采集 202 行 + CSS 18 行 + DOM 4 行 + 渲染 67 行 + 注入 1 行 + `import ctypes`），逐段带边界断言合并回当前版（当前版已含 `_PrioSerialGate`，不能整体回滚），合并后 5755 → 6051 行。顺带发现进程列表在受限环境会返回空（`libproc` 与 `ps` 是同一份内核数据，但 `ps` 常被沙箱禁掉，所以这里坚持用 `libproc`）。新增 `tests/test_system_metrics.py` 27 项，盯**链路四段**（采集 → status 注入 → sysCard DOM → renderSys 调用），少一段即红 —— 这类「静默消失」只能靠断言防。真机读数核对：内存 274.9GB / 已用 69.7% / GPU 99% / llama-server 80.3GB。 |

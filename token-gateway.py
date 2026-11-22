@@ -646,6 +646,12 @@ LANE_CTX_BODY_KEYS = ("conversation_id", "session_id", "context_id", "user")
 # 只管"用过的泳道"：没用过的模型不该为了一条可能永远不来的请求占 13GB 内存。
 LANE_KEEPALIVE_S = _env_num("TG_LANE_KEEPALIVE", 240, minimum=0)
 LANE_KEEPALIVE_TTL = (os.environ.get("TG_LANE_KEEPALIVE_TTL", "15m") or "15m").strip()
+# 不需要保活的上游（逗号分隔 host）。/api/generate 是 Ollama 专有端点：llama-server 类
+# 上游（如直接跑 GGUF 的 :11437/:11438）收到它必然 404，而它们本就常驻内存、没有卸载
+# 策略，保活既无收益又刷一片假告警，所以按 host 显式排除。
+LANE_NO_KEEPALIVE_HOSTS = [h.strip().rstrip("/") for h in
+                           (os.environ.get("TG_LANE_NO_KEEPALIVE", "") or "").split(",")
+                           if h.strip()]
 
 # ── 自动降档：把"cap 意愿"校准到"上游并行能力" ────────────────────────────────
 # 判断依据来自实测的两个数：上游开 NUM_PARALLEL=2 时，同批两个请求各自变成 1.44x 时长
@@ -897,6 +903,29 @@ class LanePool:
     def enabled(self) -> bool:
         return bool(self._lanes)
 
+    def model_hosts(self) -> List[Tuple[str, str]]:
+        """泳道池里可被 auto 直接寻址的 (model, host) 列表（去重，保持配置顺序）。
+
+        为什么要它：auto 的候选池原本只枚举 Ollama(/api/tags) 与 RAPID_MLX_HOSTS，
+        于是**通过 TG_LANES 接入的上游完全缺席 auto**——例如 llama-server 直挂的
+        GGUF 模型、以及跑在第二个 Ollama 实例上的 gpt-oss。它们能被显式点名，
+        却永远进不了自动路由。泳道配置本身就是这些上游的事实来源，这里把它接上。
+        host 为空的泳道（默认走 OLLAMA_HOST）不在此列，由 Ollama 列举覆盖。
+        """
+        out: List[Tuple[str, str]] = []
+        seen = set()
+        for lane in self._lanes:
+            host = (lane.get("host") or "").rstrip("/")
+            model = lane.get("model") or ""
+            if not host or not model:
+                continue
+            key = (model, host)
+            if key in seen:
+                continue
+            seen.add(key)
+            out.append(key)
+        return out
+
     def _free(self, lane: dict, now: float) -> bool:
         return lane["busy"] < self._cap_of(lane, now) and lane["down_until"] <= now
 
@@ -1049,6 +1078,8 @@ class LanePool:
                 host = (lane["host"] or "").rstrip("/")
                 if host and host in RAPID_MLX_HOSTS:
                     continue                       # MLX 上游：pin 常驻，跳过
+                if host and host in LANE_NO_KEEPALIVE_HOSTS:
+                    continue                       # llama-server 类：无 /api/generate，且本就常驻
                 if now - lane["last_ping"] < interval_s:
                     continue
                 lane["last_ping"] = now
@@ -3939,6 +3970,10 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
             return False
         ollama_models, rapid_models = self._refresh_model_caches()
         all_models = ollama_models | set(rapid_models.keys())
+        # TG_LANES 直连的上游（llama-server 挂的 GGUF、第二个 Ollama 实例）不在上面
+        # 两处枚举里，但它们确实是存在的上游。不并进来会出现"auto 刚选中 → 立刻被
+        # 自己的存在性检查 404 拦掉"的自相矛盾。
+        all_models |= {m for m, _ in LANE_POOL.model_hosts()}
         if all_models:
             return model in all_models
         return True
@@ -4346,6 +4381,13 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
         ollama_models, rapid_models = self._refresh_model_caches()
         pool: List[Tuple[str, str]] = [(m, OLLAMA_HOST) for m in sorted(ollama_models)]
         pool += [(m, h) for m, h in sorted(rapid_models.items())]
+        # 泳道池里的上游一并参与 auto（llama-server 直挂的 GGUF、第二实例等），
+        # 否则它们只能被显式点名，自动路由永远看不到它们。
+        _seen = set(pool)
+        for m, h in LANE_POOL.model_hosts():
+            if (m, h) not in _seen:
+                pool.append((m, h))
+                _seen.add((m, h))
 
         allow = cfg["global"].get("allow_models", ["*"]) or []
         deny = set(cfg["global"].get("deny_models", []) or [])
@@ -4543,6 +4585,14 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
         rapid_cache = self._rapid_mlx_models_cache.get("models", {})
         if model and model in rapid_cache:
             return rapid_cache[model]
+        # TG_LANES 直连的上游：这个"模型 → host"映射只存在于泳道配置里。
+        # 少了这一步，显式点名一个 llama-server 上的模型会被 fallback 到 OLLAMA_HOST，
+        # 然后由 Ollama 回一个"model not found"——看起来像模型没部署，实际是发错了地方。
+        # 排在 Ollama 缓存之前：泳道是运维显式指定，同名时应以它为准。
+        if model:
+            for _m, _h in LANE_POOL.model_hosts():
+                if _m == model:
+                    return _h
         # 也查 Ollama 缓存
         ollama_cache = self._ollama_models_cache.get("models", set())
         if model and model in ollama_cache:
@@ -4704,6 +4754,13 @@ iframe{{padding-top:0}}
                         continue
                     seen.add(mid)
                     all_models.append({"id": mid, "object": "model", "created": 0, "owned_by": "rapid-mlx"})
+                # 泳道池直挂的上游模型（llama-server 等）：不在 Ollama / Rapid-MLX 枚举里，
+                # 不列出来客户端就发现不了，只能靠猜名字调用。
+                for _m, _h in LANE_POOL.model_hosts():
+                    if _m in seen:
+                        continue
+                    seen.add(_m)
+                    all_models.append({"id": _m, "object": "model", "created": 0, "owned_by": "lane"})
                 # auto 虚拟模型放在列表末尾：避免改变"客户端默认取第一个模型"的既有行为
                 if AUTO_ENABLED and AUTO_MODEL_NAME not in seen:
                     all_models.append({"id": AUTO_MODEL_NAME, "object": "model",
@@ -4760,6 +4817,15 @@ iframe{{padding-top:0}}
                         },
                     })
                 merged = ollama_models + vlm_models
+                _have2 = {m.get("name") for m in merged}
+                for _m, _h in LANE_POOL.model_hosts():
+                    if _m in _have2:
+                        continue
+                    _have2.add(_m)
+                    merged.append({"name": _m, "model": _m, "size": 0, "modified_at": "",
+                                   "details": {"family": "llama-server", "families": None,
+                                               "parameter_size": "unknown",
+                                               "quantization_level": "Q4_K_M"}})
                 body = json.dumps({"models": merged}).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
@@ -4909,7 +4975,8 @@ iframe{{padding-top:0}}
             # 可用列表要排除熔断中的模型：否则会出现"模型 X 不存在，可用模型: X, Y"
             # 这种自相矛盾的话（X 仍在 /api/tags 里，但已判定加载不了）。
             ollama_models, rapid_models = self._refresh_model_caches()
-            avail = sorted(set(ollama_models) | set(rapid_models.keys()))
+            avail = sorted(set(ollama_models) | set(rapid_models.keys())
+                           | {m for m, _ in LANE_POOL.model_hosts()})
             avail = [m for m in avail if not self._is_model_bad(m)]
             available = ", ".join(avail) or "无"
             if self._is_model_bad(model):
