@@ -38,6 +38,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Callable, Dict, List, Optional, Tuple
@@ -184,17 +185,39 @@ def _opener() -> urllib.request.OpenerDirector:
     return _OPENER
 
 
+# 探测路径：按"不枚举模型"优先排序。
+#
+# 为什么不再只用 /v1/models：Ollama 侧每次列举模型都会解析一遍元数据，对缺
+# `tokenizer.chat_template` 的模型（本机 gemma4:latest）打一条 WARN。10s 一次巡检
+# 即 7000 条/天，占 ollama-lane.log 的 48%，把真告警淹掉。
+# `/health` 在 gmlx 与 llama-server 都有，Ollama 用 `/api/version`（都是轻量 liveness），
+# 稳态命中第一个就返回，不再触碰模型枚举。
+PROBE_PATHS = ("/health", "/api/version", "/v1/models")
+
+
 def probe(base: str) -> Tuple[bool, Optional[str]]:
-    """GET {base}/v1/models，2xx 视为健康。返回 (健康, 错误描述)。"""
-    try:
-        req = urllib.request.Request(
-            base + "/v1/models", headers={"User-Agent": "tg-watchdog"})
-        with _opener().open(req, timeout=WD_PROBE_TIMEOUT_S) as r:
-            if 200 <= r.status < 300:
-                return True, None
-            return False, f"HTTP {r.status}"
-    except Exception as e:  # noqa: BLE001 —— 探测失败的原因不值得分类
-        return False, f"{type(e).__name__}: {e}"
+    """依次探 /health → /api/version → /v1/models，**任一 2xx 视为健康**。
+
+    判据刻意取"任一"而不是"全部"：这是对旧判据（只看 /v1/models）的严格超集，
+    不会因为换端点而把本来健康的实例判死 —— 那种误判会让看门狗重启一个没病的服务，
+    重启完再判还是红，形成自杀式循环（2026-11-12 已踩过一次同类）。
+    4xx/5xx 只代表"该后端没这个端点"或"暂时不适"，继续试下一个；连接层失败
+    （拒绝/超时/DNS）换端点无意义，直接返回。
+    """
+    last_err: Optional[str] = None
+    for path in PROBE_PATHS:
+        try:
+            req = urllib.request.Request(
+                base + path, headers={"User-Agent": "tg-watchdog"})
+            with _opener().open(req, timeout=WD_PROBE_TIMEOUT_S) as r:
+                if 200 <= r.status < 300:
+                    return True, None
+                last_err = f"HTTP {r.status}"
+        except urllib.error.HTTPError as e:
+            last_err = f"HTTP {e.code}"
+        except Exception as e:  # noqa: BLE001 —— 连接层失败，换端点也救不回来
+            return False, f"{type(e).__name__}: {e}"
+    return False, last_err or "无可用探测端点"
 
 
 def inflight_total() -> int:

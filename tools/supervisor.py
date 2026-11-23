@@ -201,11 +201,16 @@ def resolve_targets(arg: str | None) -> list[str]:
         env = (os.environ.get("SUP_TARGETS") or "").strip()
         ts = ([t.strip().rstrip("/") for t in env.split(",") if t.strip()]
               if env else list(DEFAULT_TARGETS))
-    # 只让出"确实有人守"的目标。launchd 的 job 已移除，所以默认保留 3000；
-    # 万一 job 又被加载回来，就让出去，避免两个 actor 抢同一个监听端口。
+    # 只让出"确实有人守"的目标。
+    #
+    # 现状（2026-11-23 起）：`com.token-gateway.server` 的 plist 一直在
+    # ~/Library/LaunchAgents，登录/重启会被自动加载回来（`bootout` 只活到下次重启），
+    # 所以"让出 3000"已是稳态而非异常 —— 这里降级为 info，不再每轮/每次启动报 warn。
+    # 让路仍然保留：万一 job 被 bootout，`_launchd_owns_gateway()` 变 False，
+    # supervisor 会自动把 3000 收回来守，不会出现无人管。
     if GATEWAY in ts and _launchd_owns_gateway():
-        log({"level": "warn",
-             "msg": f"{GATEWAY} 仍由 launchd job com.token-gateway.server 托管，supervisor 不接管"})
+        log({"level": "info",
+             "msg": f"{GATEWAY} 由 launchd job com.token-gateway.server 托管（稳态），supervisor 不接管"})
         ts = [t for t in ts if t != GATEWAY]
     return ts
 

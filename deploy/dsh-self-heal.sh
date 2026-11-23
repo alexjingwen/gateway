@@ -34,6 +34,13 @@ DSH_API_KEY="${DSH_API_KEY:-}"
 EXPECTED_PKG_VERSION="0.2.1-rc.5"
 CHECK_INTERVAL="${CHECK_INTERVAL:-60}"
 
+# 本机 llama-server 泳道守护参数（见 check_local_lanes）
+# SELFHEAL_LANE_STATE / SELFHEAL_LANE_STAMP 仅供测试覆盖，生产不需要设置。
+LANE_STAMP="${SELFHEAL_LANE_STAMP:-$DSH_HOME/.lane-restart.stamp}"
+LANE_STATE="${SELFHEAL_LANE_STATE:-$DSH_HOME/.lane-state}"
+LANE_COOLDOWN_S="${SELFHEAL_LANE_COOLDOWN_S:-600}"   # 拉起失败后的冷却
+LANE_MEM_LIMIT="${SELFHEAL_LANE_MEM_LIMIT:-80}"      # 内存已用百分比上限
+
 # ============================================================
 # 日志基础设施
 # 必须定义在所有"早退分支"（--lint / --probe）之前：这两个分支只读网络或读自身，
@@ -833,14 +840,91 @@ check_services() {
     changed=1
   fi
 
-  # 检查 Docker Desktop 是否运行
-  if ! pgrep -f "Docker Desktop" >/dev/null 2>&1; then
-    fix "启动 Docker Desktop"
-    open -a Docker 2>/dev/null
-    changed=1
-  fi
+  # 2026-11-23：停用 Docker Desktop 检查。本机只有一个 7 周前就 Exited 的 qdrant
+  # 容器，网关栈（homebrew llama-server / gmlx / Ollama / MLX）完全不用 Docker；
+  # 而 Docker Desktop 每次启动吃 8–16G 内存并重配 vmnet，会干扰 Tailscale 路由
+  # （11-23 00:54 实测到一次 HTTP 000）。如需回退，放开下面 5 行。
+  # if ! pgrep -f "Docker Desktop" >/dev/null 2>&1; then
+  #   fix "启动 Docker Desktop"
+  #   open -a Docker 2>/dev/null
+  #   changed=1
+  # fi
 
   return $changed
+}
+
+# ============================================================
+# 检查 6b: 本机 llama-server 泳道（mid :11437 / light :11438）
+# ------------------------------------------------------------
+# 背景（2026-11-23）：系统 00:52 重启后这两条泳道没有恢复，静默缺位 19.5 小时。
+#   supervisor 的目标只有 8090 / 11436 / 3000，也没有 launchd job —— 它们是
+#   start-local-lanes.py 手工起的，进程一退就没人管；而 /v1/models 仍静态登记
+#   这两个模型名，verify_e2e 于是每轮都报"通过"，实际请求是 502。
+# 判据：TCP 可连（HTTP 返回任意码都算活；llama-server 根路径 GET 回 415）。
+#   只探端口，不发推理请求 —— 不占串行闸门、不触发模型加载。
+# 两条护栏：
+#   · 冷却（默认 10 分钟）：30B 加载吃约 14G，失败重试不能每 60s 一次；
+#   · 内存水位（默认已用 ≥80% 不动手）：重启根因未查证，压力下再加载等于加码。
+# 稳态零输出，只在状态变化时出声（与模型快照同一原则）。
+# ============================================================
+check_local_lanes() {
+  local lane port code bad="" state prev now last free_pct used_pct
+
+  for lane in mid:11437 light:11438; do
+    port="${lane#*:}"
+    # --noproxy 必加：本机代理会拦 127.0.0.1 并回 502，让死端口看起来像活的。
+    code=$(curl -s -o /dev/null -w "%{http_code}" --noproxy '*' \
+      --connect-timeout 2 --max-time 3 "http://127.0.0.1:$port/" 2>/dev/null)
+    [ "$code" = "000" ] && bad="$bad ${lane%%:*}"
+  done
+
+  if [ -z "$bad" ]; then state="ok"; else state="bad"; fi
+
+  # 状态变化才出声：恢复给 info，失联给 warn
+  prev=""
+  [ -f "$LANE_STATE" ] && prev=$(cat "$LANE_STATE" 2>/dev/null)
+  if [ "$state" != "$prev" ]; then
+    case "$state" in
+      ok)  [ -n "$prev" ] && info "本机泳道已恢复监听: mid :11437 / light :11438" ;;
+      bad) warn "本机泳道未监听:$bad（/v1/models 仍会列出模型名，实际请求 502）" ;;
+    esac
+    printf '%s\n' "$state" > "$LANE_STATE" 2>/dev/null \
+      || warn "泳道状态文件写入失败（下轮会重复告警）: $LANE_STATE"
+  fi
+
+  [ "$state" = "ok" ] && return 0
+
+  # 护栏一：冷却
+  now=$(date +%s); last=0
+  [ -f "$LANE_STAMP" ] && last=$(cat "$LANE_STAMP" 2>/dev/null || echo 0)
+  case "$last" in ''|*[!0-9]*) last=0 ;; esac
+  if [ $((now - last)) -lt "$LANE_COOLDOWN_S" ]; then
+    info "跳过泳道拉起：距上次尝试 $(( (now - last) / 60 )) 分钟（冷却 $((LANE_COOLDOWN_S / 60)) 分钟）"
+    return 0
+  fi
+
+  # 护栏二：内存水位
+  free_pct=$(memory_pressure 2>/dev/null \
+    | awk -F': ' '/System-wide memory free percentage/{gsub(/%/,"",$2); print $2}' \
+    | tr -d ' ' | head -1)
+  if [ -n "$free_pct" ]; then
+    used_pct=$((100 - free_pct))
+    if [ "$used_pct" -ge "$LANE_MEM_LIMIT" ]; then
+      warn "暂不拉起泳道：内存已用 ${used_pct}%（阈值 ${LANE_MEM_LIMIT}%），避免压力下再加载 14G"
+      return 0
+    fi
+  fi
+
+  fix "拉起本机泳道:$bad（start-local-lanes.py）"
+  date +%s > "$LANE_STAMP" 2>/dev/null \
+    || warn "泳道冷却戳写入失败（可能重复拉起）: $LANE_STAMP"
+  if /usr/bin/python3 "$HOME/.ollama-token-gateway/tools/start-local-lanes.py" \
+       >> "$DSH_HOME/lane-start.log" 2>&1; then
+    info "本机泳道拉起完成（日志: $DSH_HOME/lane-start.log）"
+  else
+    error "本机泳道拉起失败，见 $DSH_HOME/lane-start.log"
+  fi
+  return 0
 }
 
 # ============================================================
@@ -1001,6 +1085,8 @@ run_checks() {
   # check_plugin_patches || total_changes=$((total_changes + 1))
   # check_memory_plugins || total_changes=$((total_changes + 1))
   check_services || total_changes=$((total_changes + 1))
+  # 本机泳道：每轮 TCP 探活（毫秒级），失联时按冷却 + 内存护栏拉起。
+  check_local_lanes
 
   # 等待服务启动
   sleep 3
