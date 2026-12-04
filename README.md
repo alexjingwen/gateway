@@ -17,6 +17,7 @@
 - [部署 / Deploy](#部署--deploy)
 - [API 参考](#api-参考)
 - [auto 虚拟模型（自动分配）](#auto-虚拟模型自动分配)
+- [会话粘性：别让同一段上下文重算一遍](#会话粘性别让同一段上下文重算一遍)
 - [上游模型服务（gmlx config 模式）](#上游模型服务gmlx-config-模式)
 - [上游加速：前缀缓存（APC）与 prefill 调优](#上游加速前缀缓存apc与-prefill-调优)
 - [小模型并行实测（两模型 × 四个并发）](#小模型并行实测两模型--四个并发)
@@ -85,7 +86,7 @@ TG_DISABLE_HTTPS=1 TG_PORT=3000 python3 token-gateway.py
 | TG_AUTO_TIER_IDEALS | 8,30,122 | 轻量/常规/深度三档的理想参数量（B），用于计算分档适配度 |
 | TG_AUTO_TIER_LIGHT_CHARS | 400 | 轻量档的输入字符上限（小于此值且轮次少 → 轻量档） |
 | TG_AUTO_TIER_DEEP_CHARS | 3000 | 深度档的输入字符阈值（大于此值 → 深度档） |
-| TG_AUTO_WEIGHTS | tier=0.30,quality=0.30,speed=0.30,pref=0.15,quant=0.10 | 综合打分权重；`tier`/`quality`/`speed` 三项默认**等权** |
+| TG_AUTO_WEIGHTS | tier=0.30,quality=0.30,speed=0.30,pref=0.15,quant=0.10,cache=0.15 | 综合打分权重；代码默认 `tier/quality/speed` 等权，本机部署值见下表 |
 | TG_SPEED_WINDOW | 200 | 速度统计的滑动窗口：每个模型每个 prompt 桶保留的样本数 |
 | TG_SPEED_MIN_SAMPLES | 12 | 速度统计的最小样本数；桶内不足此值视为「无实测」，该因子给中性分 0.40 |
 | TG_SPEED_TAU | 10 | 速度软映射的时间常数（秒）：`speed = tau/(tau+耗时)`，越大越宽容 |
@@ -93,7 +94,17 @@ TG_DISABLE_HTTPS=1 TG_PORT=3000 python3 token-gateway.py
 | TG_IMG_TOKENS_PER_MPIX | 980 | 图片折算 token 的系数（token / 百万像素）。实测本机 VLM 上游按面积线性计费：384²=146、768²=578、1536²=2306 |
 | TG_IMG_TOKENS_NOMINAL | 600 | 拿不到图片宽高时（如远程 http URL）按此名义值计，对应一张 768² 的图 |
 | TG_AUTO_QUALITY | (空) | 显式优先顺序（逗号分隔，从高到低）；表内模型优先于表外，表内再按加权排序；允许写别名 |
-| TG_AUTO_BUSY_THRESHOLD | 1 | 繁忙阈值：在飞请求数 ≥ 此值即跳过该模型（默认 1 = 有人正在用就换） |
+| TG_AUTO_BUSY_THRESHOLD | 1 | 繁忙阈值：在飞请求数 ≥ 此值即跳过该模型（默认 1 = 有人正在用就换）。例外见「会话粘性」：会话的原模型只是忙着时，宁可短排队 |
+| TG_PREFIX_MIN_TOKENS | 800 | 前缀缓存亲和的最小规模：本次可达的命中不足这么多 token 就完全不做粘性判断（省的 prefill < 1s，不值得为它改变路由） |
+| TG_PREFIX_STICKY_EXTRA_S | 2.0 | 会话粘性的容忍度：留在原模型最多允许多花几秒（有效耗时对比，不是分数差） |
+| TG_PREFIX_BYPASS_MIN_S | 2.0 | 原模型繁忙时，"省下的 prefill"至少多少秒才值得排队等它 |
+| TG_PREFIX_BYPASS_MAX_LOAD | 1 | 等它的前提：该模型在飞请求数不超过此值（默认 1 = 只排一个） |
+| TG_PREFIX_SAVED_TAU | 3.0 | "省下 N 秒"折算成 `cache` 因子的尺度：`saved/(saved+τ)`。省 3s 得 0.5，省 14s 得 0.82 |
+| TG_PREFIX_CREDIT_HALFLIFE | 900 | 命中可信度的半衰期（秒）。上游可能已把 KV 换掉，命中量按 `0.5^(年龄/半衰期)` 折扣 |
+| TG_PREFIX_MAX_CREDIT | 0.9 | 单次最多抵扣 90% 的耗时（剩下是 decode 与首 token 的固定开销，命中也不能抹） |
+| TG_PREFIX_IDX_MAX | 4096 | 前缀指纹表的条目上限（LRU 淘汰） |
+| TG_PREFIX_IDX_TTL | 3600 | 前缀条目的有效期（秒），超龄不再计入命中 |
+| TG_LAT_TAU | 0.5 | 请求感知 TTFT 的软映射常数（秒）：`τ/(τ+TTFT+未命中prefill)`，仅在 `latency` 权重大于 0 时生效 |
 | TG_AUTO_EXCLUDE | (空) | `auto` 额外排除的模型（逗号分隔，叠加在 `deny_models` 与 `global.auto_exclude` 之上） |
 | TG_AUTO_DEEP_ONLY | (空) | **只允许深度档使用**的大模型（逗号分隔，允许写别名）。轻量档与常规档把它们从候选池里摘掉，深度档不受限；也可写 `global.auto_deep_only`。摘空是关键：小请求不会因为"大模型质量分更高"而落到百 GB 权重上 |
 | TG_MODEL_PARAMS | (空) | 参数量覆写，格式 `模型=参数量B`（逗号分隔，如 `qwen3.8-flash-next=125`）。优先级 **覆写 > 上游元数据 > 名字推断**；给不提供 `/api/show` 元数据、名字里又没数字的运行时（gmlx 的 `qwen3.8-flash-next`）用 |
@@ -247,15 +258,16 @@ score = Σ (wᵢ × fᵢ) / Σ wᵢ
 
 | 因子 | 含义 | 本机部署权重 | 打分方式（0~1） |
 |---|---|---|---|
-| `tier` | **分档适配** | **0.35** | 模型参数量与本档理想值的**对数距离高斯衰减** `exp(-d²/2σ²)`，σ = 0.35/0.55/0.70（轻/常/深）；深度档只惩罚「偏小」，更大的模型同样算贴合 |
-| `quality` | **分任务实测质量** | **0.20** | 取 `model-spec.json` 中**该请求任务族**的客观题正确率（竞赛 / 代码 / 网页文本 / 网页视觉）；规格缺失才回退参数量对数位置 |
-| `speed` | **实测吞吐** | **0.30** | `tau/(tau+t)`，t 为该模型在**同 prompt 规模桶**内的实测耗时中位数（`tau` 默认 10s）；桶内不足 12 条样本时返回中性 0.40，**不用参数量猜** |
-| `latency` | **响应时间** | **0.00**（常驻不加权） | 由 `model-spec.json` 的 TTFT/短输出端到端归一化得出；权重 >0 才参与。请求标记为急需时切到 `auto_weights_urgent`（该档 0.45） |
-| `pref` | 显式优先 | 0.15 | `global.auto_quality` 表内第 1 位 1.0，之后 `0.85^i`；未配置该表时此因子整体剔除 |
+| `tier` | **分档适配** | **0.00**（关闭） | 模型参数量与本档理想值的**对数距离高斯衰减** `exp(-d²/2σ²)`，σ = 0.35/0.55/0.70（轻/常/深）；深度档只惩罚「偏小」。代码默认 0.30 |
+| `quality` | **分任务实测质量** | **0.25** | 取 `model-spec.json` 中**该请求任务族**的客观题正确率（竞赛 / 代码 / 网页文本 / 网页视觉）；规格缺失才回退参数量对数位置 |
+| `speed` | **实测吞吐** | **0.25** | `tau/(tau+t)`，t 为该模型在**同 prompt 规模桶**内的实测耗时中位数（`tau` 默认 10s）；桶内不足 12 条样本时改用实测规格估绝对秒数，仍缺则给中性 0.40 |
+| `latency` | **响应时间** | **0.25** | 请求感知：`τ/(τ + TTFT + 未命中的 prefill)`（τ=`TG_LAT_TAU`）。长上下文下这条才有分辨力，见「会话粘性」。急需档升到 0.45 |
+| `cache` | **会话粘性** | **0.15** | 这段前缀在本模型上还能省下几秒：`saved/(saved+3s)`，再乘「竞争力折扣」`min(1, 最快候选耗时/自身耗时)`。没命中记 0 |
+| `pref` | 显式优先 | 0.00 | `global.auto_quality` 表内第 1 位 1.0，之后 `0.85^i`；未配置该表时此因子整体剔除 |
 | `quant` | 量化保真 | 0.10 | `F32/BF16/F16 = 1.0 → Q8 ≈ 0.67 → Q4 ≈ 0.17 → Q3/Q2 = 0` |
 | `memory` | 内存占用 | 0.10 | `max(权重, RSS+KV)` 在候选池内反向归一化；规格缺失给中性 0.5 |
 
-代码内置默认是 `tier/quality/speed` 各 0.30、`latency/memory` 为 0；上表是**本机部署值**（`config.json` 覆盖），两者不一致时以 config 为准。
+代码内置默认是 `tier/quality/speed` 各 0.30、`latency/memory` 为 0、`cache` 0.15；上表是**本机部署值**（`config.json` 覆盖），两者不一致时以 config 为准。急需档（`auto_weights_urgent`）为 `tier .15 / quality .15 / speed .10 / latency .45 / pref .10 / quant .05 / cache .08`。
 
 要点：
 
@@ -338,6 +350,77 @@ TG_AUTO_TIER_LIGHT_CHARS=600
 | 请求体 | `"urgent": true` / `"priority": "latency"` / `"latency_priority": true` |
 
 标记命中后切到 `auto_weights_urgent`（`latency` 0.45 主导、`tier` 与 `speed` 让位），请求体里的私有字段在转发前剥离，不会传到上游。显式否定（`0/false/off/normal`）同样生效。实测效果：21k 字符的深度请求在无标记时走 122B（TTFT 619ms），标记后改走 30B-A3B（TTFT 22ms）；带图请求仍受视觉能力硬约束，无法被标记绕过。
+
+#### 会话粘性：别让同一段上下文重算一遍
+
+上游（llama.cpp / Ollama / gmlx）都按 **token 前缀** 复用 KV。同一段上下文换个模型，
+等于把整段重算一遍；留在原模型上则 prefill≈0，只剩 decode。差价用实测斜率算得出来
+（`model-spec` 的 `speed.prefill_ms_per_token`，由相邻桶差分得出，见下表）：
+
+| 模型 | prefill 斜率 | 15k 上下文的 prefill | 命中后 |
+|---|---|---|---|
+| `qwen3.8-flash-next` (flash) | 0.949 ms/token | **14.2s** | ~5.0s（只剩 decode） |
+| `qwen3-30b-a3b` (mid) | 0.434 ms/token | 6.5s | ~3.3s |
+| `qwen3-4b` (light) | 0.451 ms/token | 6.8s | ~2.8s |
+| `gpt-oss:20b` (gptoss) | 0.401 ms/token | 6.0s | ~4.3s |
+
+实测证据（本机，真实请求）：
+
+```
+turn1  prompt=3693  cached=74      el=1.81s   ← 冷启
+turn2  prompt=3708  cached=3694    el=0.40s   ← 命中 99.6%，快 4.5 倍
+turn3  prompt=3711  cached=3697    el=0.10s
+```
+
+同一现象在 gmlx 的长会话上有更极端的记录（2026-11-15）：未截短的同会话
+`p=142474 / cached=141942`（99.6%）、`ttft 2.15s`；而把历史删出前缀后
+`cached=0`、`ttft 20~41s`。
+
+**做法**：网关维护一张"前缀 → 哪个 (模型, 上游) 真的算过它"的表。
+
+- 指纹按 message 边界累积：`h_k = H(h_{k-1} ‖ H(msg_k))`，并用 `tools` 定义做盐。
+  累积而不是整段哈希 —— agent 续写时请求 = 上一轮请求 + 新消息，整段哈希必然不命中，
+  而 `h_{N-1}` 正好等于上一轮的末端边界。
+- 记账粒度是 `(模型, 上游)`：同名模型挂在两个实例上时 KV 不通用（本机 gpt-oss 就同时在
+  `11434` 与 `11436`）。
+- 只有**成功**且上游回报了 `prompt_tokens` 的请求才登记。命中量按年龄打折
+  （半衰期 15 分钟），因为上游可能已经换掉 KV。
+- 每条请求把命中量折算成"省下的秒数"，同时进入两个地方：`speed` 用**有效耗时**
+  （冷启耗时 − 抵扣）、`cache` 因子用绝对秒数。`latency` 也换成请求感知口径
+  `τ/(τ+TTFT+未命中的 prefill)`——15k 上下文冷启的 TTFT 是 6~14 秒，静态 TTFT 分对这件事
+  完全无感，实时场景会选错模型。
+- 三条决策规则（都只在命中 ≥ `TG_PREFIX_MIN_TOKENS` 时生效）：
+  1. **迟滞**：与最优候选的有效耗时相差 ≤ `TG_PREFIX_STICKY_EXTRA_S`（2s）时，留在原模型；
+  2. **短排队**：原模型只是被别的会话占着（在飞 ≤ `TG_PREFIX_BYPASS_MAX_LOAD`）且能省
+     ≥ `TG_PREFIX_BYPASS_MIN_S`（2s）时，宁可排队等它，也不换模型重算；
+  3. **急需请求不参与**：实时游戏等不起，宁可换一个冷的。
+
+**效果**（`~/.ollama-token-gateway/auto-sim/sim_cache.py`，会话制负载：每轮上下文增长、
+上一轮结束才发下一轮；KV 按单槽模型只保留最近一个会话的前缀；8 种子平均）：
+
+| 并发会话 | 指标 | 现行（无亲和） | 会话粘性 | 变化 |
+|---|---|---|---|---|
+| 4 | 实际 prefill | 59k tok | 42k tok | **−29%** |
+| 4 | 平均时延 | 9.99s | 9.66s | −3.3% |
+| 4 | 会话内换模型 | 4.5 次 | 1.5 次 | −67% |
+| 8 | 实际 prefill | 200k tok | 169k tok | **−16%** |
+| 8 | 平均时延 | 19.38s | 17.84s | **−8.0%** |
+| 8 | p95 时延 | 39.8s | 36.6s | −8.0% |
+| 8 | 最坏时延 | 58.6s | 50.6s | −13.7% |
+| 8 | 质量（分族正确率） | 0.862 | 0.868 | +0.6pp |
+
+单会话（就是最典型的 agent 循环）本来就不会乱跳模型，所以没有差别；并发越高、
+模型越少，"被别的会话挤走 → 整段重算"越常见，收益越大。
+
+观测：`GET /api/admin/status` 新增 `prefix_cache`（条目数、命中请求数、命中 token 数、
+按模型的条目分布），路由日志里会直接写出抵扣量：
+
+```
+🎲 auto → gpt-oss:20b @ http://127.0.0.1:11436（… cap=0.33 …）；前缀命中 3691tok，省 1.5s（估 1.5s 而冷启 3.0s）
+🧠 前缀缓存登记 gpt-oss:20b · 4 个边界 · 3708 tok，本次命中省 1.5s
+```
+
+不想用可以整体关掉：`TG_AUTO_WEIGHTS="cache=0"`（回到每轮独立选择）。
 
 #### 质量排序规则（`quality` 策略）
 
@@ -2224,6 +2307,7 @@ python3 tools/mem-watchdog.py --temp-table  # 不进回归：打印 水位→τ�
 
 | 日期 | 提交 | 内容 |
 |---|---|---|
+| 2026-12-04 | 本次推送 | **会话粘性（前缀缓存亲和）：已经读入的上下文不再被换模型重算一遍**。上游都按 token 前缀复用 KV，而原打分每轮都从零挑「当轮最优」——agent 续写时请求只是多了一条消息，却可能被判给另一个模型，整段 15k 上下文重算一次要多花 6~14 秒（`speed.prefill_ms_per_token` 由相邻桶差分实测：flash 0.949ms/token、mid 0.434、light 0.451、gptoss 0.401）。① 新增 `PrefixCacheIndex`：前缀按 message 边界累积哈希 `h_k = H(h_{k-1}‖H(msg_k))`（续写时 `h_{N-1}` 正好命中上一轮末端），`tools` 定义做盐，键为 `(模型, 上游)`（同名两实例 KV 不通用），只有成功且上游回报 `prompt_tokens` 的请求才登记，命中量按 15min 半衰期折扣（上游可能已换掉 KV）。② 命中折算成秒后同时进 `speed`（有效耗时 = 冷启 − 抵扣）与新增的 `cache` 因子（`saved/(saved+3s)` × 竞争力折扣 `min(1, 最快/自身)`，本机权重 0.15 / 急需档 0.08）；`latency` 改为请求感知 `τ/(τ+TTFT+未命中的 prefill)`——15k 冷启的 TTFT 是 6~14 秒，静态 TTFT 分对此完全无感。③ 两条保护：迟滞（与最优候选有效耗时差 ≤2s 就留在原模型）、短排队（原模型只是在飞 1 个请求且能省 ≥2s 时宁可等它）；**急需请求不参与**（实时场景等不起）。④ 顺带修掉「同名模型挂两个上游」的幻影候选：候选池按模型去重、保留 `_resolve_upstream` 真会用的那个，否则前缀缓存会记到一个没跑过这份 KV 的实例上（实测 old 日志报 11434、实际发 11436）。真机验证：同前缀三轮 `cached=3694/3708`（99.6%）、`elapsed 1.81s → 0.40s → 0.10s`，日志打印「前缀命中 3691tok，省 1.5s」。模拟（会话制负载、8 种子）：4 并发会话 prefill **−29%**、换模型 −67%；8 会话 prefill **−16%**、平均时延 **−8.0%**、p95 −8.0%、最坏 −13.7%、质量 +0.6pp；单会话无差异（本来就不乱跳）。`/api/admin/status` 增 `prefix_cache` 观测；`TG_AUTO_WEIGHTS="cache=0"` 可整体关闭。新增 `tests/test_prefix_affinity.py` 22 项，全仓 27 个测试文件 0 失败。 |
 | 2026-12-04 | 本次推送 | **auto 的质量与速度改为实测四维 + 能力硬约束**。①`quality` 不再用参数量代理，改读 `model-spec.json` 里**按任务族分测**的客观正确率（`contest`/`code`/`agent_text` 各 50 题、`agent_ocr` 24 张合成截图），`_auto_req_task()` 按工具名与正文关键词判族（优先级 `agent > code > contest`），带图升级为 `agent_ocr`。扩样暴露了旧结论的噪声：12 题时「4B 竞赛最强」在 30 题时即被推翻（0.83→0.73）。②新增 **能力维度**（`bench_capability.py`）：`vision` 由 `mmproj` 挂载、`/api/show` capabilities 与真实带图请求探测三方交叉确认，作为**硬约束**参与过滤而非加权分数；旧 `_auto_is_vlm()` 只按名字含 `vl/vision` 判断，而本机 flash 名字不含视觉关键字、实际挂了 `mmproj`，带图请求因此被判给文本模型、图片在网关侧被丢弃。③新增 **`latency` 因子**（`bench_latency.py`：TTFT 中位数/p95、短输出端到端、并发 TTFT）。它与 `speed` 排序并不一致——flash 的 decode 有 50 tok/s，TTFT 却 619ms（p95 1476ms、并发 1897ms），而 30B-A3B 只有 22ms，用长上下文吞吐代表实时性会得出反向结论。④**急需标记**：`latency` 常驻但默认权重 0（不改变现网路由），请求侧显式打标（`X-Gateway-Urgent: 1`、`X-Gateway-Priority: latency` 或 body `urgent/priority/latency_priority`）才切到 `auto_weights_urgent`（latency 0.45 主导），私有字段转发前剥离。实测 21k 字符深度请求由 122B 改走 30B-A3B。⑤规格工具链入库 `model-spec/`（含 24 张可复现截图与生成脚本 `make_agent_ocr_fixtures.swift`，Pillow 不可用故走 Swift + CoreGraphics）；上游 5xx 重试 2 次后仍失败则该样本不进分母，面板标注 `⚠N 上游错`。⑥`spec_common.py` 的硬编码网关 key 改为 `TG_API_KEY` 环境变量或本机 `.key`（600，被 `*.key` 挡住），与 11-22 的密钥外置口径一致。权重按实测调整为 `tier 0.35 / quality 0.20`（原 0.50 / 0.05），带图请求走 `agent_ocr` 单一候选。 |
 | 2026-11-23 | 本次推送（二） | **两处保守修正：探测端点与 3000 的守护归属说明**。①`tg_watchdog.probe()` 原先只打 `/v1/models`，而 Ollama 每次列举模型都会解析元数据，对缺 `tokenizer.chat_template` 的模型（本机 `gemma4:latest`）打一条 WARN——10s 一次巡检即 **7000 条/天，占 `ollama-lane.log` 的 48%**，真告警被淹。改为依次探 `/health` → `/api/version` → `/v1/models`，**任一 2xx 即健康**：这个判据是对旧判据（只看 `/v1/models`）的**严格超集**，不会因为换端点把健康实例判死（那会触发自杀式重启，2026-11-12 踩过）；4xx/5xx 视为"该后端没这个端点"继续试下一个，连接层失败直接返回。实测：8090/11437/11438 命中 `/health`、11434/11436（Ollama）命中 `/api/version`，改后 120 秒内新增 WARN **0 条**（改前 12 条）。②`resolve_targets()` 里"3000 让给 launchd"的日志从 `warn` 降为 `info`：plist 常驻 `~/Library/LaunchAgents`，`bootout` 只活到下次重启，重启后 job 会自动装回来（本次实测 `state=running`、`runs=1`、`never exited`），所以"让出"是稳态而非异常。**让路逻辑保留**——万一 job 被移除，`_launchd_owns_gateway()` 变 False，supervisor 会自动把 3000 收回来守，不会出现无人管。回归：`test_watchdog` 全过、`supervisor --selftest` ALL PASS（且不污染生产日志）、`flash_runtime 33`、`model_list_cache 19/19`、`env_guard 21/21`、`serial_lock 26`、`model_fallback 21/21`。 |
 | 2026-11-23 | 本次推送 | **补上重启恢复链的缺口：本机泳道无人守护**。11-23 00:52 系统重启后，`mid` :11437 / `light` :11438 两条 llama-server 泳道**静默缺位 19.5 小时**——`supervisor.py` 的目标只有 `[8090, 11436, 3000]`，没有任何 launchd job，它们由 `start-local-lanes.py` 手工拉起，进程一退就没人管。更糟的是 `/v1/models` 静态登记了这两个模型名，`verify_e2e` 因此每轮都报"通过"，实际请求是 `502 bad_gateway`（且 Ollama 里无同名可回退），三档路由的 light/mid 两档完全不可用。新增 `check_local_lanes()`：每轮对两个端口做 TCP 探活（HTTP 任意码即算活，不发推理请求、不占串行闸门），失联才出声，并按两条护栏拉起——**10 分钟冷却**（30B 加载吃约 14G，不能每 60s 重试）与**内存已用 ≥80% 不动手**（重启根因未查证，压力下再加载等于加码）。同时修掉两个次要问题：`TG_BASE` 从 Tailscale MagicDNS 域名改为 `127.0.0.1:3000`（重启后 MagicDNS 未就绪会误报 `HTTP 000`，实测 00:54 一次）；停用 Docker Desktop 检查（本机只有一个 7 周前 Exited 的 qdrant 容器，网关栈不用 Docker，而它每次启动吃 8–16G 并重配 vmnet）。验证：6 个分支单测（通/断/冷却/内存护栏/恢复事件/稳态静默）+ 真实 `kill` 掉 light 后守护在下一轮 1 秒内拉起、端口回 415、两个模型真打 OK。 |

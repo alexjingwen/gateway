@@ -31,6 +31,34 @@ sys.path.insert(0, str(HERE))
 from spec_common import MODELS, SPEC_PATH
 
 
+def prefill_ms_per_token(buckets) -> float:
+    """由各桶实测反推每 token 的 prefill 毫秒数（相邻桶差分）。
+
+    不能直接 elapsed/prompt_tokens：那会把"首个 token 的固定开销"和 decode 一起
+    摊进分母，走原生 eval 计数的上游（gptoss）会算出 2400 tok/s 这种假值。
+    先把每个桶的 decode 部分扣掉，再取跨度最大的那一对做差分——固定开销在差分里
+    自然消掉，剩下的就是长上下文区间的真实 prefill 斜率。
+    """
+    pts = []
+    for cell in (buckets or {}).values():
+        p, e = cell.get("prompt_tokens"), cell.get("elapsed_s")
+        d, out = cell.get("decode_tps"), cell.get("completion_tokens")
+        if not p or not e:
+            continue
+        dec_s = (float(out) / float(d)) if (d and out) else 0.0
+        pts.append((float(p), float(e) - dec_s))
+    pts.sort()
+    best = None
+    for i in range(len(pts)):
+        for j in range(i + 1, len(pts)):
+            dp, dt = pts[j][0] - pts[i][0], pts[j][1] - pts[i][1]
+            if dp <= 0 or dt <= 0:
+                continue
+            if best is None or dp > best[0]:
+                best = (dp, dt / dp * 1000.0)
+    return round(best[1], 4) if best else None
+
+
 def main():
     mem = json.load(open(HERE / "memory.json"))
     spd = json.load(open(HERE / "speed.json"))
@@ -87,6 +115,9 @@ def main():
             "speed": {
                 "decode_5k_tps": dec,
                 "prefill_5k_tps": cell5k.get("prefill_tps"),
+                # 会话粘性用：命中前缀时可抵扣的时间 = 命中 token 数 × 该值。
+                # 由相邻桶差分得出（见 prefill_ms_per_token），与 elapsed/prompt 无关。
+                "prefill_ms_per_token": prefill_ms_per_token(sr["idle"]),
                 "service_time_s": cell5k.get("elapsed_s"),
                 "by_prompt_size": sr["idle"],
                 "by_concurrency": conc,

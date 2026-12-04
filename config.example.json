@@ -31,7 +31,7 @@
     "deny_models": [],
     "auto_exclude": ["muse-glimmer"],
     "auto_quality": [],
-    "auto_tier": true,
+    "auto_tier": false,
     "auto_tier_ideals": [8, 30, 122],
     "auto_tier_light_chars": 400,
     "auto_tier_deep_chars": 3000,
@@ -42,7 +42,8 @@
       "latency": 0.0,
       "pref": 0.15,
       "quant": 0.1,
-      "memory": 0.0
+      "memory": 0.0,
+      "cache": 0.15
     },
     "auto_weights_urgent": {
       "tier": 0.15,
@@ -51,7 +52,8 @@
       "latency": 0.45,
       "pref": 0.1,
       "quant": 0.05,
-      "memory": 0.0
+      "memory": 0.0,
+      "cache": 0.08
     },
     "auto_use_spec": true,
     "listen_host": "0.0.0.0",

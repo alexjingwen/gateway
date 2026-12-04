@@ -300,7 +300,7 @@ AUTO_TIER_DEEP_CHARS = _env_num("TG_AUTO_TIER_DEEP_CHARS", 3000, minimum=1)
 AUTO_WEIGHTS = _parse_weight_map(
     os.environ.get("TG_AUTO_WEIGHTS", ""),
     {"tier": 0.30, "quality": 0.30, "speed": 0.30, "latency": 0.0,
-     "pref": 0.15, "quant": 0.10, "memory": 0.0},
+     "pref": 0.15, "quant": 0.10, "memory": 0.0, "cache": 0.15},
 )
 
 # 急需档权重：请求显式标记为实时/急需时启用（见 _req_urgent_mark）。
@@ -309,7 +309,7 @@ AUTO_WEIGHTS = _parse_weight_map(
 AUTO_WEIGHTS_URGENT = _parse_weight_map(
     os.environ.get("TG_AUTO_WEIGHTS_URGENT", ""),
     {"tier": 0.15, "quality": 0.15, "speed": 0.10, "latency": 0.45,
-     "pref": 0.10, "quant": 0.05, "memory": 0.0},
+     "pref": 0.10, "quant": 0.05, "memory": 0.0, "cache": 0.08},
 )
 
 # 急需标记：请求头优先（零副作用），其次请求体字段（转发前会剥离）。
@@ -3565,6 +3565,228 @@ class LatencyStats:
 MODEL_LATENCY = LatencyStats()
 
 
+# ---------------- 前缀缓存亲和（会话粘性） ----------------
+# 上游（llama.cpp / Ollama / gmlx）都按 **token 前缀** 复用 KV：同一段上下文命中时
+# prefill≈0，换一个模型就等于把整段上下文重算一遍。实测 15k 上下文冷 prefill 耗时
+# flash 15.5s / mid 7.4s / light 7.6s / gptoss 7.1s（由 speed.json 相邻桶差分得出），
+# 而命中后只剩 decode。所以"这段前缀谁已经看过"是真实成本，必须在路由时参与比较，
+# 不能每轮都从零挑一个当轮最优。
+PREFIX_IDX_MAX = _env_num("TG_PREFIX_IDX_MAX", 4096, minimum=64)
+PREFIX_IDX_TTL = _env_num("TG_PREFIX_IDX_TTL", 3600, minimum=30)
+# 命中可信度衰减：上游可能因为换 slot / 卸载 / 显存压力丢掉 KV。半衰期 15 分钟，
+# 比"命中即全额抵扣"保守，也比"只认上一条请求"实用。
+PREFIX_CREDIT_HALFLIFE = _env_num("TG_PREFIX_CREDIT_HALFLIFE", 900, cast=float, minimum=10)
+# 短请求不值得为缓存改变路由（省下的 prefill 不足 1s，却要多背一次模型偏差）
+PREFIX_MIN_TOKENS = _env_num("TG_PREFIX_MIN_TOKENS", 800, minimum=0)
+# 单次最多抵扣 90% 的耗时：剩下的是 decode + 首个 token 的固定开销，命中也不能抹掉
+PREFIX_MAX_CREDIT = _env_num("TG_PREFIX_MAX_CREDIT", 0.9, cast=float, minimum=0.0)
+PREFIX_MAX_BOUNDARIES = _env_num("TG_PREFIX_MAX_BOUNDARIES", 256, minimum=4)
+# 每个模型没测到 prefill 速率时的保守缺省（ms/token，约 700 tok/s）
+PREFIX_DEFAULT_MS = _env_num("TG_PREFIX_DEFAULT_MS", 0.6, cast=float, minimum=0.01)
+# 请求感知的 TTFT 软映射参考值：τ=0.5s（人对首字延迟的敏感门限附近）
+LAT_TAU = _env_num("TG_LAT_TAU", 0.5, cast=float, minimum=0.02)
+# 把 spec 的 decode 速率折算成固定开销时的名义输出长度
+NOMINAL_OUT_TOKENS = _env_num("TG_NOMINAL_OUT_TOKENS", 200, minimum=1)
+# "省下 N 秒"折算成 cache 因子的参考尺度：saved/(saved+τ)
+PREFIX_SAVED_TAU = _env_num("TG_PREFIX_SAVED_TAU", 3.0, cast=float, minimum=0.2)
+# 会话粘性的容忍度：留在原模型最多可以多花几秒（换模型 = 整段 prefill 重算，
+# 而重算的代价已经算在 t_eff 里，这里留的只是"估算噪声 + 抖动"的余量）
+PREFIX_STICKY_EXTRA_S = _env_num("TG_PREFIX_STICKY_EXTRA_S", 2.0, cast=float, minimum=0.0)
+# 忙模型被前缀缓存"抢回来"的门限：省下的时间必须大于排队代价
+PREFIX_BYPASS_MIN_S = _env_num("TG_PREFIX_BYPASS_MIN_S", 2.0, cast=float, minimum=0.0)
+PREFIX_BYPASS_MAX_LOAD = _env_num("TG_PREFIX_BYPASS_MAX_LOAD", 1, minimum=0)
+
+
+class PrefixCacheIndex:
+    """前缀指纹 → 哪个 (模型, 上游) 真的算过它，用于会话粘性。
+
+    指纹按 message 边界累积：h_k = H(h_{k-1} ‖ H(msg_k))，并用 tools 定义做盐。
+    用累积哈希而不是整段哈希，是因为 agent 续写一轮时请求 = 上一轮请求 + 新消息，
+    整段哈希必然不命中，而 h_{N-1} 正好等于上一次的末端边界 —— 这样"同一会话第二
+    轮"也能识别为前缀命中。
+
+    条目值 (时间戳, 该边界对应的 token 数)，token 数优先用上游回报的真实
+    prompt_tokens 按字符占比切分，拿不到时按当前请求的估算比例折算。
+    查找从最长边界往回走，第一个含有该模型的边界就是它缓存住的前缀长度。
+    """
+
+    def __init__(self):
+        self._idx: "OrderedDict[str, Dict[str, Tuple[float, float]]]" = OrderedDict()
+        self._lock = threading.Lock()
+        self._stat = {"lookups": 0, "hit_reqs": 0, "hit_tokens": 0.0,
+                      "notes": 0, "evicted": 0}
+
+    @staticmethod
+    def _digest(text: str) -> str:
+        return hashlib.blake2b(text.encode("utf-8", "replace"), digest_size=8).hexdigest()
+
+    @classmethod
+    def _msg_src(cls, msg: dict) -> str:
+        """把一条 message 归一化成参与指纹的字符串。
+
+        图片部分只取尾部指纹，不解 base64 全量哈希：一张 768² PNG 的 data URI 上百万
+        字符，整段哈希会让每个请求多花几十毫秒，而尾部 256 字符已足以区分不同截图。
+        """
+        if not isinstance(msg, dict):
+            return str(msg)
+        content = msg.get("content")
+        if isinstance(content, list):
+            parts = []
+            for p in content:
+                if not isinstance(p, dict):
+                    parts.append(str(p))
+                    continue
+                if p.get("type") in ("image_url", "image", "input_image"):
+                    u = p.get("image_url")
+                    u = u.get("url") if isinstance(u, dict) else u
+                    parts.append("img:" + (cls._digest(u[-256:]) if isinstance(u, str) else "?"))
+                else:
+                    parts.append(json.dumps(p, sort_keys=True, ensure_ascii=False, default=str))
+            body = "|".join(parts)
+        elif isinstance(content, str):
+            body = content
+        else:
+            body = json.dumps(content, sort_keys=True, ensure_ascii=False, default=str)
+        return f"{msg.get('role') or ''}|{msg.get('name') or ''}|{body}"
+
+    @staticmethod
+    def _msg_tokens(msg: dict) -> float:
+        """这条 message 在 prompt 里占的 token 估算（正文 + 图片），只用于算比例。"""
+        if not isinstance(msg, dict):
+            return 1.0
+        tok = 0.0
+        content = msg.get("content")
+        if isinstance(content, str):
+            tok += len(content) * TOKENS_PER_CHAR
+        elif isinstance(content, list):
+            for p in content:
+                if not isinstance(p, dict):
+                    continue
+                if p.get("type") in ("image_url", "image", "input_image"):
+                    tok += IMG_TOKENS_NOMINAL
+                elif isinstance(p.get("text"), str):
+                    tok += len(p["text"]) * TOKENS_PER_CHAR
+        for u in (msg.get("images") or []) if isinstance(msg.get("images"), list) else []:
+            if isinstance(u, str):
+                tok += IMG_TOKENS_NOMINAL
+        return tok + 4.0     # role/分隔符的固定开销
+
+    def boundaries(self, req: dict) -> List[Tuple[str, float]]:
+        """返回 [(前缀指纹, 累计 token 占比)]；占比用于把真实 prompt_tokens 切到各边界。"""
+        if not isinstance(req, dict):
+            return []
+        msgs = req.get("messages")
+        if not isinstance(msgs, list) or not msgs:
+            p = req.get("prompt")
+            if isinstance(p, str) and p:
+                msgs = [{"role": "prompt", "content": p}]
+            else:
+                return []
+        msgs = msgs[:PREFIX_MAX_BOUNDARIES]
+        # tools 定义在 chat template 里排在 messages 之前：它一变，整段前缀作废
+        try:
+            salt = self._digest(json.dumps(
+                {"tools": req.get("tools"), "functions": req.get("functions"),
+                 "response_format": req.get("response_format")},
+                sort_keys=True, ensure_ascii=False, default=str))
+        except (TypeError, ValueError):
+            salt = "nosalt"
+        chain = salt
+        spans: List[Tuple[str, float]] = []
+        acc = 0.0
+        toks: List[float] = []
+        for m in msgs:
+            chain = self._digest(chain + self._msg_src(m))
+            acc += self._msg_tokens(m)
+            toks.append(acc)
+            spans.append((chain, acc))
+        if acc <= 0:
+            return []
+        return [(h, t / acc) for h, t in spans]
+
+    def hits(self, req: dict) -> Dict[str, Tuple[float, float]]:
+        """{模型键: (可复用的 token 数, 距上次计算过的秒数)}；取各模型命中的最长前缀。
+
+        模型键是 "模型|上游"，因为同名模型可能挂在两个上游上（本机 gpt-oss 就同时
+        在 11434 与 11436），KV 是 per 实例的，混在一起会把"命中"记到没有缓存的那个。
+        """
+        spans = self.boundaries(req)
+        if not spans:
+            return {}
+        now = time.time()
+        out: Dict[str, Tuple[float, float]] = {}
+        with self._lock:
+            self._stat["lookups"] += 1
+            for h, frac in reversed(spans):
+                rec = self._idx.get(h)
+                if not rec:
+                    continue
+                self._idx.move_to_end(h)
+                for key, (ts, tok) in rec.items():
+                    if key in out:
+                        continue                    # 已经记过更长的前缀
+                    age = now - ts
+                    if age > PREFIX_IDX_TTL:
+                        continue
+                    out[key] = (max(0.0, tok if tok > 0 else 0.0), age)
+                if len(out) >= 8:
+                    break
+            if out:
+                self._stat["hit_reqs"] += 1
+                self._stat["hit_tokens"] += max(t for t, _ in out.values())
+        return out
+
+    def note(self, req: dict, model: str, host: str, prompt_tokens: int) -> int:
+        """登记"这个 (模型, 上游) 已经算过这条前缀"，返回登记的边界数。"""
+        spans = self.boundaries(req)
+        if not spans or not model:
+            return 0
+        key = f"{model}|{host}"
+        now = time.time()
+        total = float(prompt_tokens or 0)
+        with self._lock:
+            for h, frac in spans:
+                rec = self._idx.get(h)
+                if rec is None:
+                    rec = {}
+                    self._idx[h] = rec
+                rec[key] = (now, total * frac)
+                self._idx.move_to_end(h)
+            while len(self._idx) > PREFIX_IDX_MAX:
+                self._idx.popitem(last=False)
+                self._stat["evicted"] += 1
+            self._stat["notes"] += 1
+        return len(spans)
+
+    @staticmethod
+    def credit(tokens: float, age_s: float) -> float:
+        """按年龄衰减后可抵扣的 token 数（KV 可能已被上游淘汰，不能全额记）。"""
+        if tokens <= 0:
+            return 0.0
+        if age_s <= 0:
+            return tokens
+        return tokens * (0.5 ** (age_s / max(1.0, PREFIX_CREDIT_HALFLIFE)))
+
+    def stats(self) -> dict:
+        with self._lock:
+            models: Dict[str, int] = {}
+            for rec in self._idx.values():
+                for key in rec:
+                    models[key] = models.get(key, 0) + 1
+            top = sorted(models.items(), key=lambda kv: -kv[1])[:8]
+            return {"entries": len(self._idx), "max": PREFIX_IDX_MAX,
+                    "ttl_s": PREFIX_IDX_TTL, "halflife_s": PREFIX_CREDIT_HALFLIFE,
+                    "lookups": self._stat["lookups"],
+                    "hit_reqs": self._stat["hit_reqs"],
+                    "hit_tokens": round(self._stat["hit_tokens"], 1),
+                    "notes": self._stat["notes"],
+                    "evicted": self._stat["evicted"],
+                    "by_model": dict(top)}
+
+
+PREFIX_CACHE = PrefixCacheIndex()
+
+
 class UsageTracker:
     """跟踪每个 Key 的用量，内存统计 + JSONL 持久化"""
 
@@ -4515,6 +4737,81 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
             total += IMG_TOKENS_NOMINAL if mp is None else int(mp * IMG_TOKENS_PER_MPIX)
         return total
 
+    @staticmethod
+    def _auto_prefill_ms(model: str) -> Optional[float]:
+        """该模型每 token 的 prefill 毫秒数（来自 speed.json 相邻桶差分，由 run_spec 写入）。
+
+        用"相邻桶差分"而不是 elapsed/prompt_tokens：后者把固定的首 token 开销与 decode
+        摊进了分母，gptoss 那样走原生 eval 计数的上游会算出 2400 tok/s 这种假值。
+        """
+        spec = load_model_spec().get(model) or {}
+        sp = spec.get("speed") or {}
+        v = sp.get("prefill_ms_per_token")
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            v = None
+        if v and v > 0:
+            return v
+        return PREFIX_DEFAULT_MS
+
+    def _auto_spec_seconds(self, model: str, prompt_tokens: int) -> Optional[float]:
+        """没有运行时耗时样本时，用实测规格估一个冷启动耗时（秒）。
+
+        只在该桶样本不足、`LatencyStats.estimate` 返回 None 时才用：此时原先取的是
+        spec 的 speed 相对分（0~1），和别的候选的绝对秒数不可比。改成秒之后，
+        "命中缓存"才有统一的扣减口径。
+        """
+        spec = load_model_spec().get(model) or {}
+        sp = spec.get("speed") or {}
+        dec = sp.get("decode_5k_tps") or sp.get("decode_tps")
+        try:
+            dec = float(dec)
+        except (TypeError, ValueError):
+            return None
+        if dec <= 0:
+            return None
+        ms = self._auto_prefill_ms(model) or PREFIX_DEFAULT_MS
+        return max(0.0, prompt_tokens) * ms / 1000.0 + NOMINAL_OUT_TOKENS / dec
+
+    def _auto_cache_saved(self, model: str, t_full: float, credit_tokens: float) -> float:
+        """命中前缀能省下的秒数，上限是 t_full 的 PREFIX_MAX_CREDIT。"""
+        if t_full is None or credit_tokens <= 0:
+            return 0.0
+        ms = self._auto_prefill_ms(model) or PREFIX_DEFAULT_MS
+        return min(credit_tokens * ms / 1000.0, max(0.0, t_full) * PREFIX_MAX_CREDIT)
+
+    @staticmethod
+    def _auto_cache_score(saved_s: float) -> float:
+        """把"这次能省多少秒"压成 0~1 的因子：saved/(saved+τ)。
+
+        用绝对秒数而不是"占自身比例"：省 2 秒和 省 14 秒对用户的差别是量级上的，
+        而一个本来就要 60 秒的慢模型"省 50%"仍然比快模型慢。τ=3s：省 3 秒得 0.5，
+        省 14 秒得 0.82，没命中得 0。
+        """
+        if saved_s is None or saved_s <= 0:
+            return 0.0
+        return saved_s / (saved_s + PREFIX_SAVED_TAU)
+
+    def _auto_lat_score(self, model: str, prompt_tokens: int, credit_tokens: float) -> Optional[float]:
+        """请求感知的 TTFT 分：ttft_ms + 未命中部分的 prefill，再软映射到 0~1。
+
+        静态的 latency.score 只反映"短请求首字延迟"，对 15k 上下文差 7 秒这件事完全
+        无感。急需（实时游戏/人机验证）场景下这条误差足以让路由选错模型。
+        """
+        spec = load_model_spec().get(model) or {}
+        ttft = (spec.get("latency") or {}).get("ttft_ms")
+        try:
+            ttft = float(ttft)
+        except (TypeError, ValueError):
+            return None
+        if ttft <= 0:
+            ttft = 1.0
+        ms = self._auto_prefill_ms(model) or PREFIX_DEFAULT_MS
+        p_eff = max(0.0, float(prompt_tokens) - max(0.0, credit_tokens))
+        ttft_s = ttft / 1000.0 + p_eff * ms / 1000.0
+        return LAT_TAU / (LAT_TAU + ttft_s)
+
     def _auto_policy(self, cfg: dict) -> dict:
         """读取分档/权重策略：env 默认值 + config.json global 覆盖（可运行时调整）。"""
         g = cfg.get("global") or {}
@@ -4716,7 +5013,9 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
 
     def _auto_balanced_score(self, model: str, host: str, pb: Optional[float], tier: int,
                              policy: dict, prio: List[str],
-                             ctx: dict, speed: Optional[float] = None) -> Tuple[float, str]:
+                             ctx: dict, speed: Optional[float] = None,
+                             lat: Optional[float] = None,
+                             cache: Optional[float] = None) -> Tuple[float, str]:
         """多维加权综合打分（0~1，越大越好），返回 (分数, 各因子明细)。
 
         因子（默认权重见 AUTO_WEIGHTS）：
@@ -4725,7 +5024,8 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                     网页视觉，model-spec.json quality.by_task）；缺失回退混合
                     总分，再缺失回退候选池内参数量的对数位置                    0.30
           speed   速度收益：实测耗时归一化（LatencyStats）/长上下文吞吐基准      0.30
-          latency 响应时间：实测 TTFT+短输出，实时/急需请求才加权                0.00
+          latency 响应时间：实测 TTFT+短输出（长上下文下含未命中的 prefill）      0.00
+          cache   会话粘性：这段前缀在本模型上还能复用多少 prefill（省下的秒数） 0.15
           pref    显式偏好：config global.auto_quality 表内位置（越靠前越高）0.15
           quant   量化保真：F32/BF16 > Q8 > Q6 > Q5 > Q4 > Q3/Q2            0.10
           memory  内存占用：权重+RSS+KV 实测占用，越大越好（可选，默认关闭）  0.00
@@ -4790,9 +5090,18 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
 
         factors = {"tier": fit, "quality": qual, "speed": speed_v, "quant": quant}
         if float(weights.get("latency", 0) or 0) > 0:
-            l_spec = (spec_m.get("latency") or {}).get("score")
-            factors["latency"] = (max(0.0, min(1.0, float(l_spec)))
-                                  if l_spec is not None else 0.5)
+            if lat is not None:
+                # 调用方已按本请求的 prompt 规模算过 TTFT（含未命中的 prefill），
+                # 比静态的 latency.score 更贴近"这一次要等多久"。
+                factors["latency"] = max(0.0, min(1.0, lat))
+            else:
+                l_spec = (spec_m.get("latency") or {}).get("score")
+                factors["latency"] = (max(0.0, min(1.0, float(l_spec)))
+                                      if l_spec is not None else 0.5)
+        if float(weights.get("cache", 0) or 0) > 0:
+            # 只有当次真的能命中时才进因子集；没命中给 0（不是中性 0.5），
+            # 否则"没有上下文可复用"的小请求也会被扣掉一部分分母，反而压低了它的分。
+            factors["cache"] = max(0.0, min(1.0, cache if cache is not None else 0.0))
         if float(weights.get("memory", 0) or 0) > 0:
             # 缺失规格的模型给中性 0.5，保证所有候选的因子集合一致（否则分母不同不可比）
             m_spec = (spec_m.get("memory") or {}).get("score")
@@ -4826,6 +5135,22 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
             if (m, h) not in _seen:
                 pool.append((m, h))
                 _seen.add((m, h))
+        # 同名模型挂在两个上游时只保留一个：真正转发走 _resolve_upstream，另一个是
+        # 永远发不到的"幻影候选"。它不只是多一行噪声——前缀缓存按 (模型, 上游) 记账，
+        # 选中幻影就等于把命中算在一个没跑过这份 KV 的实例上（本机 gpt-oss 同时挂在
+        # 11434 与 11436，实测每条 auto 日志报的 host 都和真正用的 host 不一致）。
+        _by_name = {}
+        for m, h in pool:
+            _by_name.setdefault(m, []).append(h)
+        if any(len(v) > 1 for v in _by_name.values()):
+            _keep = []
+            for m, hs in _by_name.items():
+                if len(hs) == 1:
+                    _keep.append((m, hs[0]))
+                    continue
+                _real = self._resolve_upstream(m, path)
+                _keep.append((m, _real if _real in hs else hs[0]))
+            pool = _keep
 
         allow = cfg["global"].get("allow_models", ["*"]) or []
         deny = set(cfg["global"].get("deny_models", []) or [])
@@ -4975,18 +5300,53 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                 # 只数正文会把带工具的长会话估进偏小的桶；图片另按面积折算 token 再加。
                 p_hat = (int(self._auto_req_prompt_chars(req) * TOKENS_PER_CHAR)
                          + self._auto_req_image_tokens(req))
+                # 前缀缓存亲和：同一个会话续写时，请求 = 上一轮请求 + 新消息。
+                # 若这段前缀已经在某个 (模型, 上游) 上算过，那一份 prefill 可以直接省掉；
+                # 换模型则等于整段重算（15k 上下文差 7~15 秒）。所以这里把命中量从
+                # 各候选的耗时里扣掉，而不是把"当轮最优"独立地重新算一遍。
+                hits = PREFIX_CACHE.hits(req) if p_hat >= PREFIX_MIN_TOKENS else {}
+                lat_w = float((policy.get("weights") or {}).get("latency", 0) or 0)
                 t_est = {}
                 for (m, _h) in cands:
                     t = MODEL_LATENCY.estimate(m, p_hat)
+                    if t is None:
+                        # 该桶样本不足时不再回落到"相对分"，改用实测规格估绝对秒数，
+                        # 否则有的候选是秒、有的是 0~1 分，缓存抵扣无从比较。
+                        t = self._auto_spec_seconds(m, p_hat)
                     if t is not None:
                         t_est[m] = t
+                # 先算一遍各候选的"有效耗时"，再据此定最佳基准，最后才打分：
+                # cache 因子必须知道"它相对最快候选还差多少"——否则一个已经缓存了
+                # 巨量上下文、但本身慢 5 倍的模型会靠省下的绝对秒数拿到高分。
+                pre = []
                 for (m, h), pb in zip(cands, sizes):
-                    speed_v = None
-                    if m in t_est:
-                        speed_v = SPEED_TAU / (SPEED_TAU + t_est[m])
-                    score, brk = self._auto_balanced_score(m, h, pb, tier, policy, prio, ctx, speed_v)
+                    t_full = t_est.get(m)
+                    credit = saved = 0.0
+                    if t_full is not None:
+                        c_tok, c_age = hits.get(f"{m}|{h}", (0.0, 0.0))
+                        credit = PREFIX_CACHE.credit(c_tok, c_age)
+                        saved = self._auto_cache_saved(m, t_full, credit)
+                    t_eff = max(0.05, t_full - saved) if t_full is not None else None
+                    pre.append({"m": m, "h": h, "pb": pb, "t_full": t_full,
+                                "credit": credit, "saved": saved, "t_eff": t_eff})
+                t_min = min((e["t_eff"] for e in pre if e["t_eff"]), default=None)
+                for e in pre:
+                    m, h, t_full, saved, t_eff = e["m"], e["h"], e["t_full"], e["saved"], e["t_eff"]
+                    speed_v = lat_v = None
+                    if t_eff is not None:
+                        speed_v = SPEED_TAU / (SPEED_TAU + t_eff)
+                        if lat_w > 0:
+                            lat_v = self._auto_lat_score(m, p_hat, e["credit"])
+                    # "仍具竞争力"才给粘性分：t_min/t_eff ∈ (0,1]，慢得越多折扣越大
+                    cache_v = self._auto_cache_score(saved)
+                    if cache_v > 0 and t_min and t_eff:
+                        cache_v *= min(1.0, t_min / t_eff)
+                    score, brk = self._auto_balanced_score(
+                        m, h, e["pb"], tier, policy, prio, ctx, speed_v, lat=lat_v,
+                        cache=cache_v)
                     entries.append({"m": m, "h": h, "score": score, "desc": brk,
-                                    "t_est": t_est.get(m)})
+                                    "t_est": t_full, "cache": e["credit"], "saved": saved,
+                                    "t_eff": t_eff})
                 entries.sort(key=lambda e: (-e["score"], e["m"]))
             else:
                 for m, h in cands:
@@ -4997,9 +5357,28 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
 
             idle = [e for e in entries if loads[e["m"]] < AUTO_BUSY_THRESHOLD]
             busy = [e for e in entries if loads[e["m"]] >= AUTO_BUSY_THRESHOLD]
+            # 会话粘性：找出"这段上下文缓存得最多"的候选，它就是这个会话的家。
+            # 换模型 = 整段重算，所以除非另一个候选明显更好（分差 > 迟滞带），
+            # 否则留在原模型上；它只是被别的会话占着时，也宁可短排队。
+            # 急需请求不参与：实时场景等不起，宁可换一个冷的。
+            _warm = None
+            if AUTO_STRATEGY == "balanced" and hits and not _urgent:
+                _cand = [e for e in entries
+                         if (hits.get(f"{e['m']}|{e['h']}", (0, 0))[0]) >= PREFIX_MIN_TOKENS]
+                if _cand:
+                    _warm = max(_cand, key=lambda e: e.get("cache") or 0)
+                    self._auto_warm = _warm["m"]
             if busy:
                 busy_desc = ", ".join(f"{e['m']}({loads[e['m']]})" for e in busy)
                 note += f"；跳过 {len(busy)} 个繁忙候选: {busy_desc}"
+                if _warm is not None and not idle and _warm in busy:
+                    _w = _warm
+                    if ((_w.get("saved") or 0) >= PREFIX_BYPASS_MIN_S
+                            and loads[_w["m"]] <= PREFIX_BYPASS_MAX_LOAD):
+                        note += (f"；会话粘性：{_w['m']} 忙（{loads[_w['m']]}）但前缀已缓存，"
+                                 f"省 {_w['saved']:.1f}s > 短排队，等它")
+                        idle = [_w]
+                        busy = [e for e in busy if e is not _w]
 
             if policy.get("tier"):
                 tag = f"分档 {AUTO_TIER_LABELS.get(AUTO_TIER_NAMES[tier], tier_why)}（{tier_why}）"
@@ -5008,10 +5387,29 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
 
             if idle:
                 pick = idle[0]
+                # 迟滞：留在原模型最多多花 PREFIX_STICKY_EXTRA_S 秒。
+                # 用秒而不是分数：分数差 0.06 可能来自"慢 8 秒"，也可能来自"质量略低"，
+                # 前者不该被容忍，后者可以。t_eff 里已经含了换模型要重付的 prefill。
+                if (AUTO_STRATEGY == "balanced" and _warm is not None
+                        and _warm["m"] != pick["m"] and _warm in idle
+                        and _warm.get("t_eff") and pick.get("t_eff")
+                        and _warm["t_eff"] <= pick["t_eff"] + PREFIX_STICKY_EXTRA_S):
+                    note += (f"；会话粘性：留在 {_warm['m']}（有效耗时 "
+                             f"{_warm['t_eff']:.1f}s vs 最优 {pick['t_eff']:.1f}s，"
+                             f"多付 {_warm['t_eff'] - pick['t_eff']:.1f}s ≤ {PREFIX_STICKY_EXTRA_S}s）")
+                    pick = _warm
                 if AUTO_STRATEGY == "balanced":
                     note += (f"；{tag} 综合 {pick['score']:.3f} 择优 "
                              f"{self._auto_quality_desc(pick['m'], pick['h'], prio)}"
                              f"（{pick['desc']}）")
+                    _c = pick.get("cache") or 0
+                    if _c > 0:
+                        note += (f"；前缀命中 {_c:.0f}tok，省 {pick['saved']:.1f}s"
+                                 f"（估 {pick['t_eff']:.1f}s 而冷启 {pick['t_est']:.1f}s）")
+                        # 供用量日志/统计侧观测：这条请求靠会话粘性省了多少
+                        self._auto_cache_hint = {"tokens": round(_c), "saved_s": round(pick["saved"], 2),
+                                                 "t_eff": round(pick["t_eff"], 2),
+                                                 "t_cold": round(pick["t_est"], 2)}
                 else:
                     note += f"；{tag}；质量优先 {pick['desc']}"
                 return pick["m"], pick["h"], note
@@ -5432,6 +5830,7 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
         # 猜错会悄悄改变所有短请求的路由。标了才启用 latency 主导的权重档。
         # body 里的私有字段在这里剥离，后续所有转发路径都用干净的 req。
         self._auto_urgent = _req_urgent_mark(self.headers, req)
+        self._auto_cache_hint = None        # 每条请求重置：同连接复用 handler，别串味
         if self._auto_urgent:
             _strip_urgent_fields(req)
             if body_bytes:
@@ -6500,6 +6899,20 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
         tracker.record(api_key, model_name, total_prompt, total_completion, total,
                        elapsed, client_ip, stream)
 
+        # 前缀 → 模型 登记：只有真正成功、且上游回报了 prompt_tokens 的请求，才能证明
+        # 这段 KV 确实建在了这个 (模型, 上游) 上。登记后同一会话的下一轮才会被认成
+        # "前缀命中"，从而倾向于继续留在同一个模型上，避免整段上下文重算。
+        if (original_req and model and total_prompt > 0 and not client_gone
+                and getattr(self, "_resp_status", 200) == 200):
+            try:
+                _nb = PREFIX_CACHE.note(original_req, model, upstream_host, total_prompt)
+                _hint = getattr(self, "_auto_cache_hint", None)
+                if _nb and (total_prompt >= 4000 or _hint):
+                    _c = f"，本次命中省 {_hint['saved_s']:.1f}s" if _hint else ""
+                    log(f"🧠 前缀缓存登记 {model} · {_nb} 个边界 · {total_prompt} tok{_c}")
+            except Exception as e:
+                log(f"⚠️ 前缀缓存登记失败: {e}")
+
     # ---- 管理接口 ----
     def _handle_admin(self, method: str, path: str):
         global _cfg
@@ -6563,6 +6976,7 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                 "tailscale_ip": ts_ip,
                 "tailscale_dns": ts_dns,
                 "lane_pool": LANE_POOL.snapshot(),
+                "prefix_cache": PREFIX_CACHE.stats(),
                 "model_spec": model_spec_summary(),
                 "system": collect_system_metrics(),
             })
@@ -7012,6 +7426,9 @@ def print_banner():
     _lat = MODEL_LATENCY.snapshot()
     print(f"  🚀 速度因子:    窗口内样本 {sum(sum(v) for v in _lat.values())} 条 / {len(_lat)} 个模型"
           f"（window={SPEED_WINDOW}, min={SPEED_MIN_SAMPLES}, 权重 {AUTO_WEIGHTS.get('speed', 0):.2f}, tau={SPEED_TAU:g}s）")
+    print(f"  🧠 会话粘性:    前缀亲和 {'开' if AUTO_WEIGHTS.get('cache', 0) > 0 else '关'}"
+          f"（cache 权重 {AUTO_WEIGHTS.get('cache', 0):.2f}，"
+          f"最小 {PREFIX_MIN_TOKENS} tok，表 {PREFIX_IDX_MAX} 条 / TTL {PREFIX_IDX_TTL}s）")
     if use_https:
         print(f"  📜 证书文件:    {CERT_FILE}")
     print("")

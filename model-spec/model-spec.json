@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-04T21:45:05",
+  "generated_at": "2026-12-04T23:15:21",
   "machine": {
     "host": "openmac-studio",
     "arch": "Apple M3 Ultra",
@@ -96,6 +96,7 @@
       "speed": {
         "decode_5k_tps": 49.95,
         "prefill_5k_tps": 435.25,
+        "prefill_ms_per_token": 0.9486,
         "service_time_s": 5.99,
         "by_prompt_size": {
           "tiny": {
@@ -261,6 +262,7 @@
       "speed": {
         "decode_5k_tps": 53.3,
         "prefill_5k_tps": null,
+        "prefill_ms_per_token": 0.401,
         "service_time_s": 6.954,
         "by_prompt_size": {
           "tiny": {
@@ -434,6 +436,7 @@
       "speed": {
         "decode_5k_tps": 78.7,
         "prefill_5k_tps": 696.65,
+        "prefill_ms_per_token": 0.4335,
         "service_time_s": 4.25,
         "by_prompt_size": {
           "tiny": {
@@ -608,6 +611,7 @@
       "speed": {
         "decode_5k_tps": 100.05,
         "prefill_5k_tps": 638.0,
+        "prefill_ms_per_token": 0.4514,
         "service_time_s": 3.87,
         "by_prompt_size": {
           "tiny": {
