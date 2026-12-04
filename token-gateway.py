@@ -33,6 +33,7 @@ import signal
 import ssl
 import base64
 import hashlib
+import pathlib
 import struct
 import ctypes
 import ctypes.util
@@ -287,14 +288,180 @@ AUTO_TIER_DEEP_CHARS = _env_num("TG_AUTO_TIER_DEEP_CHARS", 3000, minimum=1)
 #   quality 绝对质量（参数量/量化）                默认 0.30
 #   pref    显式优先表内排序                       默认 0.15
 #   quant   量化保真                               默认 0.10
-#   speed   速度收益（实测耗时越短越高）           默认 0.30
+#   speed   速度收益（长上下文吞吐，实测耗时越短越高）默认 0.30
+#   latency 响应时间（首 token + 短输出，实时场景）  默认 0（常驻但不加权）
 # **分档、质量、速度三者等权**：没有任何一项是隐含前提，最终按加权求和决定。
 # speed 用实测耗时而非参数量——实测 122B 在 3k~20k 上下文比 8B 快，参数量反推会给出反向结论。
 # 未启用的因子（权重 0 或未配置偏好表）从分母中剔除，不会拉低分数。
+#
+# latency 与 speed 是两个不同口径：speed 是 5k 上下文、200 token 输出的 decode 吞吐；
+# latency 是 ~60 字符 prompt、24 token 输出的 TTFT 与端到端时间。实测两者排序不一致
+# （flash decode 与 gptoss 接近，但 TTFT 慢一个数量级），实时场景只能用 latency。
 AUTO_WEIGHTS = _parse_weight_map(
     os.environ.get("TG_AUTO_WEIGHTS", ""),
-    {"tier": 0.30, "quality": 0.30, "speed": 0.30, "pref": 0.15, "quant": 0.10},
+    {"tier": 0.30, "quality": 0.30, "speed": 0.30, "latency": 0.0,
+     "pref": 0.15, "quant": 0.10, "memory": 0.0},
 )
+
+# 急需档权重：请求显式标记为实时/急需时启用（见 _req_urgent_mark）。
+# 实时场景的核心矛盾是"等不起"，所以 latency 占主导，分档与吞吐让位；
+# 质量仍保留一定权重——延迟再低，乱点也是错的（网页操控/游戏都是结果导向）。
+AUTO_WEIGHTS_URGENT = _parse_weight_map(
+    os.environ.get("TG_AUTO_WEIGHTS_URGENT", ""),
+    {"tier": 0.15, "quality": 0.15, "speed": 0.10, "latency": 0.45,
+     "pref": 0.10, "quant": 0.05, "memory": 0.0},
+)
+
+# 急需标记：请求头优先（零副作用），其次请求体字段（转发前会剥离）。
+# 允许的取值都归一化成 True；"0/false/no/off" 等显式否定视作未标记。
+AUTO_URGENT_HEADERS = ("X-Gateway-Urgent", "X-TG-Urgent", "X-Gateway-Priority")
+AUTO_URGENT_BODY_KEYS = ("urgent", "latency_priority", "tg_urgent", "priority")
+AUTO_URGENT_TRUE = ("1", "true", "yes", "on", "urgent", "latency", "realtime",
+                    "real-time", "high", "fast", "interactive")
+AUTO_URGENT_FALSE = ("0", "false", "no", "off", "none", "normal", "")
+
+
+def _req_urgent_mark(headers, req: dict) -> bool:
+    """请求是否被显式标记为"急需/实时"（决定是否启用 latency 主导的权重档）。
+
+    协议（由调用方打标，网关不猜）：
+      请求头优先：X-Gateway-Urgent: 1 / X-Gateway-Priority: latency
+      请求体次之：{"urgent": true} / {"priority": "latency"} / {"latency_priority": true}
+    显式否定（0/false/off/normal）一律不算，避免"传了字段但不是这个意思"。
+    """
+    for h in AUTO_URGENT_HEADERS:
+        try:
+            v = headers.get(h) if headers is not None else None
+        except Exception:
+            v = None
+        if v is None:
+            continue
+        s = str(v).strip().lower()
+        if s in AUTO_URGENT_FALSE:
+            continue
+        if s in AUTO_URGENT_TRUE:
+            return True
+    if not isinstance(req, dict):
+        return False
+    for k in AUTO_URGENT_BODY_KEYS:
+        if k not in req:
+            continue
+        v = req.get(k)
+        if isinstance(v, bool):
+            if v:
+                return True
+            continue
+        if str(v).strip().lower() in AUTO_URGENT_TRUE:
+            return True
+    return False
+
+
+def _strip_urgent_fields(req: dict) -> None:
+    """转发前剥离网关私有标记，避免上游因未知字段报错。
+
+    tg_urgent / latency_priority 是网关私有键，总是剥离；urgent / priority 只在
+    取值确实是急需标记时剥离，避免误删上游自定义字段。
+    """
+    if not isinstance(req, dict):
+        return
+    for k in AUTO_URGENT_BODY_KEYS:
+        if k not in req:
+            continue
+        v = req.get(k)
+        if k in ("tg_urgent", "latency_priority"):
+            req.pop(k, None)
+            continue
+        if isinstance(v, bool):
+            if v:
+                req.pop(k, None)
+        elif str(v).strip().lower() in AUTO_URGENT_TRUE:
+            req.pop(k, None)
+
+# ---- 实测模型规格（三维性能：token/s、token 质量、内存占用；外加能力维度）----
+# capability（vision / tools / modality）是硬约束，不做 0~1 归一化、不进加权；
+# 由 ~/.ollama-token-gateway/model-spec/ 下的脚本受控实测生成。
+# 缺失或解析失败时所有实测因子回退到原有启发式，不影响网关可用。
+MODEL_SPEC_PATH = pathlib.Path(os.environ.get(
+    "TG_MODEL_SPEC",
+    str(pathlib.Path.home() / ".ollama-token-gateway/model-spec/model-spec.json")))
+_MODEL_SPEC_CACHE = {"mtime": -1.0, "data": {}}
+
+
+def load_model_spec():
+    """读取实测规格，按 mtime 缓存（避免每请求读盘）。"""
+    try:
+        st = MODEL_SPEC_PATH.stat()
+    except OSError:
+        return {}
+    if _MODEL_SPEC_CACHE["mtime"] == st.st_mtime:
+        return _MODEL_SPEC_CACHE["data"]
+    try:
+        payload = json.loads(MODEL_SPEC_PATH.read_text(encoding="utf-8"))
+        raw = payload.get("models") or {}
+    except Exception:
+        return {}
+    # spec 以短名（light/mid/flash/gptoss）为 key，打分侧传的是完整模型 ID。
+    # 双向索引，两种写法都能命中。
+    data = {}
+    for key, rec in raw.items():
+        mid = rec.get("id") if isinstance(rec, dict) else None
+        data[key] = rec
+        if mid:
+            data[mid] = rec
+    _MODEL_SPEC_CACHE["mtime"] = st.st_mtime
+    _MODEL_SPEC_CACHE["data"] = data
+    return data
+
+
+def model_spec_summary():
+    """面板用：性能三维 + 能力 + 响应时间摘要（按模型 ID 去重，双向索引只取一次）。"""
+    out, seen = [], set()
+    for rec in load_model_spec().values():
+        if not isinstance(rec, dict) or "decision" not in rec:
+            continue
+        mid = rec.get("id")
+        if not mid or mid in seen:
+            continue
+        seen.add(mid)
+        q, s, mem = rec.get("quality") or {}, rec.get("speed") or {}, rec.get("memory") or {}
+        lat = rec.get("latency") or {}
+        out.append({
+            "id": mid,
+            "label": rec.get("label") or mid,
+            "params_b": rec.get("params_b"),
+            "capabilities": rec.get("capabilities") or {},
+            "quality": {
+                "score": q.get("score"),
+                "by_task": q.get("by_task") or {},
+                "objective": q.get("objective_accuracy"),
+                "judge": q.get("judge_norm"),
+                "correct": q.get("objective_correct"),
+                "total": q.get("objective_total"),
+            },
+            "speed": {
+                "score": s.get("score"),
+                "decode_5k_tps": s.get("decode_5k_tps"),
+                "by_concurrency": s.get("by_concurrency"),
+            },
+            # 响应时间与 speed 是两个口径，分列展示，避免被误读成同一个「快」
+            "latency": {
+                "score": lat.get("score"),
+                "ttft_ms": lat.get("ttft_ms"),
+                "ttft_p95_ms": lat.get("ttft_p95_ms"),
+                "e2e_short_ms": lat.get("e2e_short_ms"),
+                "index_ms": lat.get("index_ms"),
+                "concurrency": lat.get("concurrency") or {},
+            },
+            "memory": {
+                "score": mem.get("score"),
+                "weights_gib": round((mem.get("weights_bytes") or 0) / 2 ** 30, 2),
+                "rss_gib": round((mem.get("listener_rss_bytes") or 0) / 2 ** 30, 2),
+                "kv_kib_per_tok": round((mem.get("kv_bytes_per_token") or 0) / 1024),
+                "footprint_gib": round((mem.get("footprint_bytes") or 0) / 2 ** 30, 2),
+            },
+            "decision": rec.get("decision"),
+        })
+    return sorted(out, key=lambda x: -(x["decision"].get("quality") or 0))
 
 
 # 网关侧「每模型在飞请求数」：只在经过本网关的请求上计数，用于 least-busy 选择。
@@ -652,6 +819,19 @@ LANE_KEEPALIVE_TTL = (os.environ.get("TG_LANE_KEEPALIVE_TTL", "15m") or "15m").s
 LANE_NO_KEEPALIVE_HOSTS = [h.strip().rstrip("/") for h in
                            (os.environ.get("TG_LANE_NO_KEEPALIVE", "") or "").split(",")
                            if h.strip()]
+
+# ── DSH（DeepSeek harness）远程操控：同源反向代理 ─────────────────────────────
+# DSH 自带的 webchat 只监听 127.0.0.1:8790，而本面板对外暴露在 0.0.0.0:3000。
+# 直接 iframe 到 127.0.0.1 在远程设备上解析成"那台设备自己"，必然打不开；跨源也会
+# 撞 CORS。所以由网关转发：面板用 /dsh/ 同源嵌入，远程与本地行为一致。
+DSH_BASE = (os.environ.get("TG_DSH_BASE", "http://127.0.0.1:8790") or "").rstrip("/")
+# DSH 页面内部固定请求这两个**绝对路径**，iframe 同源后它们会打到本网关，必须一并转发。
+# 白名单而非前缀匹配：/api/admin/* 属于本网关，绝不能漏进 DSH。
+DSH_PROXY_API = ("/api/chat/stream", "/api/health")
+# SSE 是长连接（一次深度任务可能跑十几分钟），超时按最坏情况给足。
+DSH_PROXY_TIMEOUT = _env_num("TG_DSH_TIMEOUT", 1800, minimum=10)
+DSH_TOKEN_FILE = os.path.expanduser("~/.dsh/data/dsh-gateway/token")
+
 
 # ── 自动降档：把"cap 意愿"校准到"上游并行能力" ────────────────────────────────
 # 判断依据来自实测的两个数：上游开 NUM_PARALLEL=2 时，同批两个请求各自变成 1.44x 时长
@@ -2231,9 +2411,10 @@ tr:hover td{background:var(--surface2)}
 <button class="active" onclick="showView('dashboard',this)">仪表盘</button>
 <button onclick="showView('keys',this)">API Keys</button>
 <button onclick="showView('models',this)">模型管理</button>
+<button onclick="showView('spec',this)">模型规格</button>
 <button onclick="showView('usage',this)">用量统计</button>
 <button onclick="showView('logs',this)">请求日志</button>
-<button onclick="showView('research',this)">深度研究</button>
+<button onclick="showView('dsh',this)">DSH 远程操控</button>
 </nav>
 <button class="logout" onclick="logout()">退出</button>
 </header>
@@ -2292,6 +2473,51 @@ tr:hover td{background:var(--surface2)}
 </div>
 </div>
 
+<!-- 模型规格：三维度实测 -->
+<div class="view" id="v-spec">
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
+<h2 style="font-size:18px">📐 模型规格 · 质量 / 速度 / 响应时间 / 内存 + 能力实测</h2>
+<div style="display:flex;gap:8px;align-items:center">
+<span id="specMeta" style="font-size:12px;color:var(--dim)"></span>
+<button class="icon-btn" onclick="loadSpec()">🔄 刷新</button>
+</div>
+</div>
+<div class="card" style="padding:0;overflow:auto">
+<table style="width:100%;border-collapse:collapse;font-size:13px;white-space:nowrap" id="specTable">
+<thead><tr style="background:var(--surface2);color:var(--dim);text-align:left">
+<th style="padding:10px 14px">模型</th>
+<th style="padding:10px 14px">模态 / 能力</th>
+<th style="padding:10px 14px">质量 (总分 · 分任务)</th>
+<th style="padding:10px 14px">速度 (0-1)</th>
+<th style="padding:10px 14px">响应时间 (TTFT)</th>
+<th style="padding:10px 14px">内存 (0-1)</th>
+<th style="padding:10px 14px">5k decode</th>
+<th style="padding:10px 14px">权重 / KV</th>
+<th style="padding:10px 14px">并发因子</th>
+</tr></thead>
+<tbody id="specBody"><tr><td colspan="9" class="empty">加载中...</td></tr></tbody>
+</table>
+</div>
+<div style="margin-top:12px;font-size:12px;color:var(--dim);line-height:1.7">
+💡 四项性能分数均在候选池内归一化到 0~1，越大越好，直接进入 auto 打分。
+<br>质量总分 = 客观题正确率 0.75 + flash 盲评 0.25；括号内为分族客观题正确率（正确/有效样本）：
+竞赛 50 题、代码 50 题、网页文本 50 题（HTML/DOM/文字操作）、网页视觉 24 题（从截图读信息，仅 vision 模型可测，N/A = 无视觉能力）。
+auto 按请求内容判族取对应一列，带图请求归网页视觉，缺失才回退总分。
+速度 = 受控独占 5k 上下文 decode tok/s 的相对值；
+内存 = max(权重, RSS+KV) 越小分越高。<br>
+⏱ 响应时间 = 首 token 延迟（TTFT，约 60 字符 prompt）与短输出端到端时间的合成，越快分越高。
+它与"速度"是两个口径：速度衡量长上下文吞吐，响应时间衡量"多久开始出字"——实测两者排序并不一致
+（122B 的 decode 与 20B 接近，但 TTFT 慢一个数量级）。默认不参与加权；
+请求显式标记急需（<code style="color:var(--accent)">X-Gateway-Urgent: 1</code> 或
+<code style="color:var(--accent)">X-Gateway-Priority: latency</code> 或 body
+<code style="color:var(--accent)">{"urgent": true}</code>）时切到 latency 主导的权重档。<br>
+🖼 模态 / 能力是硬约束，不参与加权：带图请求只选 vision=true 的模型；tools=false 的模型不接带 tools 的请求。
+能力证据来自 gmlx mmproj 挂载、Ollama /api/show、llama-server 启动参数，见 capability.json。
+<br>⚠️ 这些是 <code style="color:var(--accent)">~/.ollama-token-gateway/model-spec/model-spec.json</code> 的实测快照；
+重测运行 <code style="color:var(--accent)">model-spec/run_spec.py</code>（先跑 <code style="color:var(--accent)">bench_capability.py</code>）后网关按文件 mtime 自动重载。
+</div>
+</div>
+
 <!-- 请求日志 -->
 <div class="view" id="v-logs">
 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px">
@@ -2311,22 +2537,23 @@ tr:hover td{background:var(--surface2)}
 </div>
 </div>
 
-<!-- 深度研究 (DeerFlow) -->
-<div class="view" id="v-research">
+<!-- DSH（DeepSeek harness）远程操控 -->
+<div class="view" id="v-dsh">
 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
-<h2 style="font-size:18px">🔬 深度研究 (DeerFlow)</h2>
+<h2 style="font-size:18px">🧩 DSH 远程操控</h2>
 <div style="display:flex;gap:8px;align-items:center">
-<span id="deerflowStatus" style="font-size:12px;color:var(--dim)">检查中...</span>
-<button class="icon-btn" onclick="checkDeerFlow()">🔄 检查状态</button>
-<button class="icon-btn" onclick="document.getElementById('deerflowFrame').src='http://'+location.hostname+':2026'">↗ 新窗口</button>
+<span id="dshStatus" style="font-size:12px;color:var(--dim)">未连接</span>
+<button class="icon-btn" onclick="reloadDsh()">🔄 重载</button>
+<button class="icon-btn" onclick="openDshWindow()">↗ 新窗口</button>
 </div>
 </div>
 <div class="card" style="padding:0;overflow:hidden;position:relative">
-<iframe id="deerflowFrame" src="about:blank" style="width:100%;height:calc(100vh - 200px);border:0;background:var(--bg)" allow="clipboard-read;clipboard-write"></iframe>
+<iframe id="dshFrame" src="about:blank" style="width:100%;height:calc(100vh - 200px);border:0;background:var(--bg)" allow="clipboard-read;clipboard-write"></iframe>
 </div>
 <div style="margin-top:10px;font-size:12px;color:var(--dim);line-height:1.6">
-💡 DeerFlow 是字节跳动的深度研究智能体框架，使用本机 Ollama 模型作为 LLM 后端。在左侧聊天框输入问题即可发起深度研究。
-<br>⚠️ 首次加载较慢（Next.js dev 编译），请耐心等待。如 iframe 内显示空白，点击「新窗口」直接访问 <code style="color:var(--accent)">http://localhost:2026</code>
+💡 DSH 是本机的 DeepSeek harness（webchat 监听 127.0.0.1:8790）。此处经本网关<b>同源转发</b>，因此远程设备（Tailscale）也能直接派活，不依赖本机浏览器。
+<br>Enter 发送 / Shift+Enter 换行。长任务建议「新会话」单独开一个，避免与既有上下文混在一起。
+<br>访问 token 取自 <code style="color:var(--accent)">~/.dsh/data/dsh-gateway/token</code>，自动载入并存于本页 localStorage。
 </div>
 </div>
 </div>
@@ -2398,6 +2625,39 @@ tr:hover td{background:var(--surface2)}
 let ADMIN_TOKEN=localStorage.getItem('tg_admin_token')||'';
 let refreshTimer=null;
 
+// 模型三维度规格（来自 model-spec.json 实测快照）
+async function loadSpec(){
+try{
+const r=await fetch('/api/admin/status',{headers:{'X-Admin-Token':ADMIN_TOKEN}});
+const d=await r.json();
+const rows=d.model_spec||[];
+const body=document.getElementById('specBody');
+if(!rows.length){body.innerHTML='<tr><td colspan="9" class="empty">无实测规格（model-spec.json 缺失）</td></tr>';return;}
+const pct=v=>((v||0)*100).toFixed(0)+'%';
+const ms=v=>(v==null?'--':(v>=1000?(v/1000).toFixed(2)+'s':v.toFixed(0)+'ms'));
+body.innerHTML=rows.map(m=>{
+const q=m.quality||{},s=m.speed||{},mm=m.memory||{},cap=m.capabilities||{},bt=q.by_task||{},lt=m.latency||{};
+const x4=((s.by_concurrency||{}).x4_plus_flash||{}).factor;
+const modal=cap.vision===true?'图像+文本':cap.vision===false?'文本':(cap.modality||'未知');
+const tools=cap.tools===true?'tools 支持':cap.tools===false?'tools 不支持':'tools 未知';
+const ta=Object.assign({},bt); if(!ta.agent_text||!ta.agent_text.total){ta.agent_text=bt.agent||ta.agent_text;}
+const taskPct=t=>{const c=ta[t]||{};if(c.skipped||c.accuracy==null)return 'N/A';return pct(c.accuracy)+(c.total!=null?' ('+c.correct+'/'+c.total+(c.errors?(' ⚠'+c.errors+' 上游错'):'')+')':'');};
+return '<tr style="border-top:1px solid var(--border)">'
++'<td style="padding:10px 14px"><b>'+m.id+'</b><br><span style="color:var(--dim);font-size:11px">'+(m.label||'')+'</span></td>'
++'<td style="padding:10px 14px;color:var(--blue)">'+modal+'<br><span style="color:var(--dim);font-size:11px">'+tools+'</span></td>'
++'<td style="padding:10px 14px;color:var(--accent)">'+pct(q.score)+'<br><span style="color:var(--dim);font-size:11px">竞赛 '+taskPct('contest')+' · 代码 '+taskPct('code')+'</span>'+'<br><span style="color:var(--dim);font-size:11px">网页文本 '+taskPct('agent_text')+' · 网页视觉 '+taskPct('agent_ocr')+'</span></td>'
++'<td style="padding:10px 14px;color:var(--green)">'+pct(s.score)+'<br><span style="color:var(--dim);font-size:11px">'+(s.decode_5k_tps||0)+' tok/s</span></td>'
++'<td style="padding:10px 14px;color:var(--yellow)">'+ms(lt.ttft_ms)+'<br><span style="color:var(--dim);font-size:11px">首 token · 端到端 '+ms(lt.e2e_short_ms)+'</span></td>'
++'<td style="padding:10px 14px;color:var(--blue)">'+pct(mm.score)+'<br><span style="color:var(--dim);font-size:11px">'+(mm.footprint_gib||0)+' GiB</span></td>'
++'<td style="padding:10px 14px">'+(s.decode_5k_tps||0)+' tok/s</td>'
++'<td style="padding:10px 14px">'+(mm.weights_gib||0)+' / '+(mm.kv_kib_per_tok||0)+' KiB</td>'
++'<td style="padding:10px 14px">'+(x4!=null?x4.toFixed(2):'-')+'</td>'
++'</tr>';
+}).join('');
+document.getElementById('specMeta').textContent=rows.length+' 个模型 · 实测快照';
+}catch(e){document.getElementById('specBody').innerHTML='<tr><td colspan="9" class="empty">加载失败: '+e+'</td></tr>';}
+}
+
 // 登录
 async function doLogin(){
 const t=document.getElementById('adminTokenInput').value.trim();
@@ -2422,23 +2682,59 @@ btn.classList.add('active');
 if(name==='dashboard')loadDashboard();
 if(name==='keys')loadKeys();
 if(name==='models')loadModels();
+if(name==='spec')loadSpec();
 if(name==='usage')loadUsage();
 if(name==='logs')loadLogs();
-if(name==='research'){checkDeerFlow();loadDeerFlow();}
+if(name==='dsh'){loadDsh();}
 }
 
-// DeerFlow 状态检查和加载
-function checkDeerFlow(){
-const st=document.getElementById('deerflowStatus');
-fetch('http://'+location.hostname+':2026',{method:'HEAD',mode:'no-cors',cache:'no-cache'})
-.then(()=>{st.textContent='● 在线';st.style.color='var(--green)';})
-.catch(()=>{st.textContent='● 离线';st.style.color='var(--red)';});
+// DSH（DeepSeek harness）远程操控：同源 iframe + 自动载入 token
+var dshToken='';
+var dshLoaded=false;
+function loadDshToken(cb){
+if(dshToken){cb&&cb();return;}
+fetch('/api/admin/dsh-token',{cache:'no-store'})
+.then(r=>r.json())
+.then(d=>{dshToken=(d&&d.token)||'';})
+.catch(()=>{dshToken='';})
+.then(()=>{cb&&cb();});
 }
-function loadDeerFlow(){
-const f=document.getElementById('deerflowFrame');
-if(f.src==='about:blank'||f.src===''){
-f.src='http://'+location.hostname+':2026';
+function dshUrl(extra){
+var u='/dsh/';
+if(dshToken)u+='?token='+encodeURIComponent(dshToken);
+if(extra)u+=(dshToken?'&':'?')+extra;
+return u;
 }
+function loadDsh(){
+var f=document.getElementById('dshFrame');
+if(!dshLoaded){
+loadDshToken(function(){
+if(!dshToken){
+var st=document.getElementById('dshStatus');
+st.textContent='● 未取到 token（见 ~/.dsh/data/dsh-gateway/token）';
+st.style.color='var(--yellow)';
+return;
+}
+f.src=dshUrl();dshLoaded=true;checkDsh();
+});
+}else{checkDsh();}
+}
+function reloadDsh(){
+var f=document.getElementById('dshFrame');
+loadDshToken(function(){f.src=dshUrl('t='+Date.now());dshLoaded=true;checkDsh();});
+}
+function openDshWindow(){
+loadDshToken(function(){window.open(dshUrl('t='+Date.now()),'_blank');});
+}
+function checkDsh(){
+var st=document.getElementById('dshStatus');
+loadDshToken(function(){
+if(!dshToken){st.textContent='● 未连接';st.style.color='var(--dim)';return;}
+fetch('/api/health?token='+encodeURIComponent(dshToken),{cache:'no-store'})
+.then(r=>r.ok?r.json():Promise.reject(r.status))
+.then(d=>{st.textContent='● 在线 · '+(d.chats||0)+' 个会话';st.style.color='var(--green)';})
+.catch(()=>{st.textContent='● 离线（DSH 未运行？）';st.style.color='var(--red)';});
+});
 }
 
 // 自动刷新
@@ -3990,7 +4286,20 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
 
     @staticmethod
     def _auto_is_vlm(model: str, host: str) -> bool:
-        """是否具备多模态能力：上游被标为 VLM，或模型名带视觉特征。"""
+        """是否具备多模态能力：实测规格优先，再回退上游标记 / 模型名特征。
+
+        实测来源 capability.json（bench_capability.py）：gmlx 挂载 mmproj、
+        Ollama /api/show capabilities、llama-server 启动参数 --mmproj。
+        本机 flash 的名字里没有 vl/vision，但挂着 mmproj-F16.gguf —— 只靠名字猜
+        会把带图请求判给文本模型，所以规格里已实测的能力必须优先。
+        spec 标 unknown 时才用旧启发式，避免把没测过的模型误排除。
+        """
+        spec = load_model_spec().get(model) or {}
+        vision = (spec.get("capabilities") or {}).get("vision")
+        if vision is True:
+            return True
+        if vision is False:
+            return False
         if host in RAPID_MLX_VLM_HOSTS:
             return True
         m = model.lower()
@@ -4002,6 +4311,66 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
         if not isinstance(req, dict):
             return False
         return bool(req.get("tools") or req.get("functions"))
+
+    @staticmethod
+    def _auto_req_task(req: dict) -> str:
+        """按请求内容判任务族：agent_ocr / agent_text > code > contest。
+
+        网页操控拆成两个质量口径：
+          agent_ocr  视觉接地：请求带图片，模型必须从像素读信息（验证码/按钮/数值）；
+          agent_text 文本接地：HTML/DOM/文字/工具输出已被文本化，模型不接触像素。
+        质量分来自 model-spec.json 的 quality.by_task 四族实测。判错族只会让质量
+        因子取错列，不会改变候选池或造成上游错误；工具名优先级高于正文关键词。
+        """
+        if not isinstance(req, dict):
+            return "contest"
+        chunks = []
+        has_image = False
+        for msg in req.get("messages", []) or []:
+            if not isinstance(msg, dict):
+                continue
+            c = msg.get("content")
+            if isinstance(c, str):
+                chunks.append(c)
+            elif isinstance(c, list):
+                for p in c:
+                    if not isinstance(p, dict):
+                        continue
+                    if p.get("type") in ("image_url", "image"):
+                        has_image = True
+                    if isinstance(p.get("text"), str):
+                        chunks.append(p["text"])
+        if isinstance(req.get("prompt"), str):
+            chunks.append(req["prompt"])
+        text = " ".join(chunks).lower()
+        names = []
+        for t in req.get("tools", []) or []:
+            if not isinstance(t, dict):
+                continue
+            fn = t.get("function") or {}
+            names.append(str(fn.get("name") or t.get("name") or ""))
+        tool_text = " ".join(names).lower()
+
+        agent_tools = ("browser", "click", "playwright", "computer", "screenshot",
+                       "navigate", "scroll", "fill_form", "captcha")
+        agent_text = ("captcha", "验证码", "人机验证", "网页", "浏览器", "页面", "点击",
+                      "滑块", "表单", "截图", "玩游戏", "游戏", "dom", "selector",
+                      "waitforselector", "playwright", "puppeteer", "selenium",
+                      "click", "button", "browser", "webpage", "scroll", "screenshot")
+        code_tools = ("code", "shell", "exec", "bash", "python", "file", "git")
+        code_text = ("```", "python", "javascript", "typescript", "git ", "sql ",
+                     "debug", "bug", "compile", "refactor", "代码", "函数", "调试",
+                     "编译", "报错", "重构", "脚本", "正则", "异常", "源代码")
+        agent_task = "agent_ocr" if has_image else "agent_text"
+        if any(h in tool_text for h in agent_tools):
+            return agent_task
+        if any(h in text for h in agent_text):
+            return agent_task
+        if any(h in tool_text for h in code_tools):
+            return "code"
+        if any(h in text for h in code_text):
+            return "code"
+        return "contest"
 
     def _probe_ollama_tool_cap(self, model: str) -> Optional[bool]:
         """向 Ollama `/api/show` 询问模型能力，返回 True/False/None（未知）。
@@ -4167,12 +4536,30 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                 return default
             return v if v > 0 else default
 
+        # 每个模型可用的上下文长度（tokens）。未声明的模型不做限制（交给上游如实报错），
+        # 因为"猜"一个偏小的值会让本来能跑的长上下文请求被无谓排除。
+        ctx_map = {}
+        for _k, _v in (g.get("model_ctx") or {}).items():
+            try:
+                _n = int(_v)
+            except (TypeError, ValueError):
+                continue
+            if _n > 0:
+                ctx_map[str(_k)] = _n
+
         return {
             "tier": tier_on,
             "ideals": ideals[:3],
             "weights": _parse_weight_map(g.get("auto_weights"), AUTO_WEIGHTS),
+            # 急需档：请求标记 urgent 时替换 weights（latency 主导）
+            "urgent_weights": _parse_weight_map(g.get("auto_weights_urgent"),
+                                                AUTO_WEIGHTS_URGENT),
             "light_chars": _int_opt("auto_tier_light_chars", AUTO_TIER_LIGHT_CHARS),
             "deep_chars": _int_opt("auto_tier_deep_chars", AUTO_TIER_DEEP_CHARS),
+            "ctx": ctx_map,
+            # 可关闭实测规格回退到参数量代理（排障用）
+            "use_spec": (str(g.get("auto_use_spec", True)).strip().lower()
+                         not in ("0", "false", "no", "off")),
         }
 
     def _auto_req_tier(self, path: str, req: dict, policy: dict) -> Tuple[int, str]:
@@ -4334,10 +4721,14 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
 
         因子（默认权重见 AUTO_WEIGHTS）：
           tier    分档适配：模型大小是否符合本档理想值（轻量档偏好小模型）   0.30
-          quality 绝对质量：候选池内参数量的对数位置（越大越强）             0.30
-          speed   速度收益：**实测耗时**归一化（越快越高，见 LatencyStats）  0.30
+          quality 绝对质量：按请求任务族取实测正确率（竞赛/代码/网页文本/
+                    网页视觉，model-spec.json quality.by_task）；缺失回退混合
+                    总分，再缺失回退候选池内参数量的对数位置                    0.30
+          speed   速度收益：实测耗时归一化（LatencyStats）/长上下文吞吐基准      0.30
+          latency 响应时间：实测 TTFT+短输出，实时/急需请求才加权                0.00
           pref    显式偏好：config global.auto_quality 表内位置（越靠前越高）0.15
           quant   量化保真：F32/BF16 > Q8 > Q6 > Q5 > Q4 > Q3/Q2            0.10
+          memory  内存占用：权重+RSS+KV 实测占用，越大越好（可选，默认关闭）  0.00
 
         **三项主因子等权**：分档、质量、速度各自独立打分、按权重求和，不存在"先按档位
         筛选再按质量选"的硬顺序。权重可由 config global.auto_weights / TG_AUTO_WEIGHTS 调整。
@@ -4347,29 +4738,76 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
         """
         fit = self._auto_tier_fit(pb, tier, policy["ideals"])
 
+        # 实测规格优先（model-spec.json）：
+        #   quality 按请求任务族取该族正确率（by_task），缺失才用混合总分，
+        #   两者都缺失才回退"参数量对数位置"这个代理；
+        #   speed 无请求样本时用受控实测基准分，取代固定的 0.40 中性值；
+        #   memory 由权重/RSS/KV 实测得出，仅在 auto_weights.memory > 0 时参与。
+        # 任何一项缺失都逐级回退到原有启发式，spec 文件不存在时整体回退。
+        spec_m = (load_model_spec().get(model) or {}) if policy.get("use_spec", True) else {}
+        q_all = spec_m.get("quality") or {}
+        q_spec = q_all.get("score")
+        # 分任务质量优先：请求是写代码/操控网页/竞赛解题时，用该族实测正确率，
+        # 而不是把三个场景混在一起的总分。缺失时逐级回退到总分 → 参数量代理。
+        task = ctx.get("task")
+        q_task = None
+        if task:
+            bt = q_all.get("by_task") or {}
+            cell = bt.get(task) or {}
+            # 兼容 schema 1：agent_text 当时名为 agent
+            if not cell and task == "agent_text":
+                cell = bt.get("agent") or {}
+            try:
+                q_task = float(cell.get("accuracy"))
+            except (TypeError, ValueError):
+                q_task = None
+
         lo, hi = ctx.get("lo"), ctx.get("hi")
-        if not pb or pb <= 0 or lo is None or hi is None:
+        if q_task is not None:
+            qual = max(0.0, min(1.0, q_task))
+        elif q_spec is not None:
+            qual = max(0.0, min(1.0, float(q_spec)))
+        elif not pb or pb <= 0 or lo is None or hi is None:
             qual = 0.35
         elif hi - lo < 1e-9:
             qual = 0.75  # 候选只有一个尺寸：中性值
         else:
             qual = max(0.0, min(1.0, (math.log10(pb) - lo) / (hi - lo)))
 
-        # 速度因子由实测耗时得出；无样本时 0.40（略低于中位，避免无数据的模型白占便宜）
-        speed_v = 0.40 if speed is None else max(0.0, min(1.0, speed))
+        if speed is None:
+            s_spec = (spec_m.get("speed") or {}).get("score")
+            speed_v = (max(0.0, min(1.0, float(s_spec)))
+                       if s_spec is not None else 0.40)
+        else:
+            speed_v = max(0.0, min(1.0, speed))
 
         quant = min(1.0, max(0.0, self._auto_quant_rank(model, host)) / 6.0)
 
+        # latency 与 speed 分开取：speed 是长上下文吞吐（5k/200token），
+        # latency 是首 token + 短输出（实时场景）。只有在权重 > 0 时才进入因子集，
+        # 否则不改变任何现有行为。缺失规格给中性 0.5，保证各候选因子集合一致。
+        weights = policy.get("weights") or AUTO_WEIGHTS
+
         factors = {"tier": fit, "quality": qual, "speed": speed_v, "quant": quant}
+        if float(weights.get("latency", 0) or 0) > 0:
+            l_spec = (spec_m.get("latency") or {}).get("score")
+            factors["latency"] = (max(0.0, min(1.0, float(l_spec)))
+                                  if l_spec is not None else 0.5)
+        if float(weights.get("memory", 0) or 0) > 0:
+            # 缺失规格的模型给中性 0.5，保证所有候选的因子集合一致（否则分母不同不可比）
+            m_spec = (spec_m.get("memory") or {}).get("score")
+            factors["memory"] = (max(0.0, min(1.0, float(m_spec)))
+                                 if m_spec is not None else 0.5)
         if prio:
             factors["pref"] = (0.85 ** prio.index(model)) if model in prio else 0.0
-        weights = policy.get("weights") or AUTO_WEIGHTS
         total_w = sum(max(0.0, weights.get(k, 0.0)) for k in factors)
         if total_w <= 0:
             total_w = float(len(factors)) or 1.0
             weights = {k: 1.0 for k in factors}
         score = sum(max(0.0, weights.get(k, 0.0)) * v for k, v in factors.items()) / total_w
         detail = " ".join(f"{k}={v:.2f}" for k, v in factors.items() if weights.get(k, 0.0) > 0)
+        if task and q_task is not None:
+            detail += f" [{task}={q_task:.2f}]"
         return max(0.0, min(1.0, score)), detail
 
     def _auto_candidates(self, path: str, req: dict, cfg: dict) -> Tuple[List[Tuple[str, str]], str]:
@@ -4426,7 +4864,7 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
         if self._auto_req_has_image(req):
             vlm = [(m, h) for m, h in chat if self._auto_is_vlm(m, h)]
             if vlm:
-                base, note = vlm, "带图请求，优先多模态模型"
+                base, note = vlm, "带图请求，硬性限定多模态模型（按实测 capability）"
             else:
                 base, note = chat, "带图请求但无多模态候选，回退文本模型（图片将被过滤）"
         else:
@@ -4459,6 +4897,9 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
         cands, note = self._auto_candidates(path, req, cfg)
         if not cands:
             return "", "", note
+        # 任务族决定 quality 因子取哪一列实测分（contest/code/agent）
+        task = self._auto_req_task(req)
+        note += f"；任务族 {task}"
 
         if AUTO_STRATEGY == "random":
             import random
@@ -4476,6 +4917,14 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                     cands = in_prio
                     note += f"；命中显式优先表（{len(in_prio)} 个候选）"
             policy = self._auto_policy(cfg)
+            # 急需档：请求显式打标后把权重换成 latency 主导的一档。
+            # 不改候选池、不改分档判定，只改"怎么在候选之间比较"，所以不会引入
+            # 新的失败路径（最坏情况是选了个不理想的模型，而不是选不出来）。
+            _urgent = bool(getattr(self, "_auto_urgent", False))
+            if _urgent:
+                policy = dict(policy, weights=policy.get("urgent_weights")
+                              or AUTO_WEIGHTS_URGENT)
+                note += "；急需档（latency 主导）"
             tier, tier_why = self._auto_req_tier(path, req, policy)
             self._auto_tier_label = AUTO_TIER_NAMES[tier]
 
@@ -4494,13 +4943,32 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                     note += (f"；{len(cands) - len(gated)} 个模型仅限深度档，"
                              f"本档（{AUTO_TIER_LABELS[AUTO_TIER_NAMES[tier]]}）不参与")
                     cands = gated
+            # 上下文容量是**硬约束**，不是偏好：让位（首选繁忙 → 次优空闲）只在装得下的
+            # 模型之间才成立。漏了这一步，深档请求会在 flash 忙时"让位"给 32k 的泳道，
+            # 结果不是慢一点，而是上游必然 400 —— 实测 DSH 的 harness 上下文 65k~127k，
+            # 被塞进 n_ctx=32768 后每一轮都失败（2026-11-24 起）。
+            _need = (int(self._auto_req_prompt_chars(req) * TOKENS_PER_CHAR)
+                     + self._auto_req_image_tokens(req)
+                     + int(req.get("max_tokens") or req.get("max_completion_tokens") or 0))
+            _ctxmap = policy.get("ctx") or {}
+            if _ctxmap:
+                def _ctx_fits(_m: str) -> bool:
+                    _cap = _ctxmap.get(_m) or _ctxmap.get(MODEL_ALIASES.get(_m, _m))
+                    return True if not _cap else _need <= _cap
+                _fits = [(m, h) for m, h in cands if _ctx_fits(m)]
+                # 全被摘掉时不生效：宁可让上游如实报错，也不能在这里凭空 503
+                if _fits and len(_fits) != len(cands):
+                    note += (f"；{len(cands) - len(_fits)} 个候选上下文不足 "
+                             f"{_need} tokens，已排除")
+                    cands = _fits
             loads = {m: model_inflight_get(m) for m, _ in cands}
 
             entries = []
             if AUTO_STRATEGY == "balanced":
                 sizes = [self._auto_param_b(m, h) for m, h in cands]
                 logs = [math.log10(s) for s in sizes if s and s > 0]
-                ctx = {"lo": min(logs) if logs else None, "hi": max(logs) if logs else None}
+                ctx = {"lo": min(logs) if logs else None,
+                       "hi": max(logs) if logs else None, "task": task}
                 # 速度因子：按本请求预估的 prompt 规模取各候选的实测中位耗时，
                 # 再用软映射 tau/(tau+t) 转成 0~1（越快越高），与候选池构成无关。
                 # 用 _auto_req_prompt_chars 而非 _auto_req_text_len：工具清单同样占 token，
@@ -4632,16 +5100,109 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
             self.path = self._PATH_REWRITE[self.path]
         self.path = self.path + qs
 
+    _DSH_HOP_HEADERS = frozenset((
+        "connection", "keep-alive", "transfer-encoding", "content-length",
+        "proxy-authenticate", "proxy-authorization", "te", "trailers", "upgrade",
+    ))
+
+    def _proxy_dsh(self) -> bool:
+        """把 DSH harness 的 webchat 同源转发出去。已处理返回 True。
+
+        转发三类路径：
+          · /dsh、/dsh/**   → 去掉 /dsh 前缀后交给 :8790（页面本身）
+          · /api/health     → DSH 的健康/会话摘要（页面与状态灯都用它）
+          · /api/chat/stream→ 派活的 SSE 长连接
+
+        SSE 必须按行即时转发：用 read(n) 会等凑满 n 字节才返回，深度任务的首个
+        字节会被憋住数秒，看起来像"发了没反应"。
+        """
+        if not DSH_BASE:
+            return False
+        path = self.path.split("?", 1)[0]
+        query = self.path[len(path):]
+        if path == "/dsh" or path.startswith("/dsh/"):
+            target = path[len("/dsh"):] or "/"
+            if not target.startswith("/"):
+                target = "/" + target
+        elif path in DSH_PROXY_API:
+            target = path
+        else:
+            return False
+
+        import urllib.error as _ue
+        body = None
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except (TypeError, ValueError):
+            n = 0
+        if n > 0:
+            body = self.rfile.read(n)
+
+        req = urllib.request.Request(DSH_BASE + target + query, data=body,
+                                     method=self.command)
+        for h in ("Content-Type", "Accept", "Authorization", "Cache-Control"):
+            v = self.headers.get(h)
+            if v:
+                req.add_header(h, v)
+        try:
+            resp = urllib.request.urlopen(req, timeout=DSH_PROXY_TIMEOUT)
+        except _ue.HTTPError as e:          # 上游的业务错误要原样透传，不能吞成 502
+            resp = e
+        except Exception as e:              # noqa: BLE001
+            self._send_error(502, "dsh_unreachable",
+                             f"DSH gateway 不可达（{DSH_BASE}）：{type(e).__name__}: {e}")
+            return True
+
+        with resp:
+            code = getattr(resp, "status", None) or getattr(resp, "code", 502)
+            self.send_response(code)
+            for k, v in resp.headers.items():
+                if k.lower() in self._DSH_HOP_HEADERS:
+                    continue
+                self.send_header(k, v)
+            self.send_header("X-TG-Proxy", "dsh")
+            self.end_headers()
+            try:
+                if "event-stream" in (resp.headers.get("Content-Type") or "").lower():
+                    for line in resp:
+                        if not line:
+                            break
+                        self.wfile.write(line)
+                        self.wfile.flush()
+                else:
+                    while True:
+                        chunk = resp.read(8192)
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                pass                        # 客户端关页面/断网：正常收尾，别刷错误日志
+        return True
+
     def do_OPTIONS(self):
+        self._normalize_path()
+        if self._is_dsh_path():
+            self.send_response(204)
+            self.end_headers()
+            return
         self.send_response(204)
         self._cors()
         self.send_header("Access-Control-Max-Age", "86400")
         self.end_headers()
 
+    def _is_dsh_path(self) -> bool:
+        p = self.path.split("?", 1)[0]
+        return bool(DSH_BASE) and (p == "/dsh" or p.startswith("/dsh/") or p in DSH_PROXY_API)
+
     def do_GET(self):
         global active_concurrency
         self._normalize_path()
         path = self.path.split("?", 1)[0]
+
+        # DSH 远程操控：必须在鉴权之前，iframe 里不会带本网关的 API key
+        if self._proxy_dsh():
+            return
 
         # 健康检查（无需鉴权）
         if path == "/health" or path == "/healthz":
@@ -4663,59 +5224,6 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(body)
             return
 
-        # /admin/chat — DeerFlow 深度研究聊天界面
-        if path == "/admin/chat":
-            import urllib.parse as _up2
-            qs_dict = {}
-            if "?" in self.path:
-                try:
-                    qs_dict = _up2.parse_qs(_up2.unquote(self.path.split("?", 1)[1]))
-                except Exception:
-                    pass
-            session = qs_dict.get("session", [None])[0]
-            deer_host = self.headers.get("Host", "localhost:3000").split(":")[0]
-            deer_scheme = "https" if self.headers.get("X-Forwarded-Proto", "").lower() == "https" else "http"
-            if session:
-                deer_url = f"{deer_scheme}://{deer_host}:2026/workspace/chats/{_up2.quote(session)}"
-            else:
-                deer_url = f"{deer_scheme}://{deer_host}:2026/workspace/chats/new"
-            html = f"""<!DOCTYPE html>
-<html lang="zh-CN">
-<head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>DeerFlow 深度研究</title>
-<style>
-*{{margin:0;padding:0;box-sizing:border-box}}
-html,body{{height:100%;background:#0b0e14;color:#e2e8f0;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}}
-iframe{{width:100%;height:100vh;border:0;display:block;background:#0b0e14}}
-.topbar{{position:fixed;top:0;left:0;right:0;height:44px;background:#141824;border-bottom:1px solid #262b3d;display:flex;align-items:center;padding:0 16px;gap:12px;z-index:10;opacity:0.95;backdrop-filter:blur(8px)}}
-.topbar a{{color:#6366f1;text-decoration:none;font-size:13px;font-weight:600}}
-.topbar .title{{font-size:14px;color:#e2e8f0;font-weight:600}}
-.topbar .spacer{{flex:1}}
-.topbar .ext{{color:#64748b;font-size:12px;margin-right:8px}}
-iframe{{padding-top:0}}
-</style>
-</head>
-<body>
-<div class="topbar">
-<a href="/admin">← 返回管理面板</a>
-<span class="title">🔬 DeerFlow 深度研究</span>
-<span class="spacer"></span>
-<span class="ext">DeerFlow 端口 2026</span>
-<a href="{deer_url}" target="_blank">↗ 新窗口</a>
-</div>
-<iframe src="{deer_url}" allow="clipboard-read;clipboard-write"></iframe>
-</body></html>"""
-            body = html.encode("utf-8")
-            self.send_response(200)
-            self.send_header("Content-Type", "text/html; charset=utf-8")
-            self.send_header("Content-Length", str(len(body)))
-            self._cors()
-            self.end_headers()
-            self.wfile.write(body)
-            return
-
-        # 管理接口
         if path.startswith("/api/admin/"):
             self._handle_admin("GET", path)
             return
@@ -4879,6 +5387,10 @@ iframe{{padding-top:0}}
         self._normalize_path()
         path = self.path.split("?", 1)[0]
 
+        # DSH 派活走 POST /api/chat/stream（SSE）；同样必须在鉴权与 body 解析之前
+        if self._proxy_dsh():
+            return
+
         if path.startswith("/api/admin/"):
             self._handle_admin("POST", path)
             return
@@ -4915,6 +5427,15 @@ iframe{{padding-top:0}}
             return
 
         model = req.get("model", "")
+
+        # 急需标记（实时场景）：只认调用方显式打标，不根据 max_tokens 猜——
+        # 猜错会悄悄改变所有短请求的路由。标了才启用 latency 主导的权重档。
+        # body 里的私有字段在这里剥离，后续所有转发路径都用干净的 req。
+        self._auto_urgent = _req_urgent_mark(self.headers, req)
+        if self._auto_urgent:
+            _strip_urgent_fields(req)
+            if body_bytes:
+                body_bytes = json.dumps(req, ensure_ascii=False).encode("utf-8")
 
         # 模型别名解析：短名 → 真实 ID（必须在存在性检查和白名单之前）
         if model and model in MODEL_ALIASES:
@@ -5990,6 +6511,24 @@ iframe{{padding-top:0}}
             self._send_error(401, "admin_auth_failed", "管理接口需要正确的 X-Admin-Token")
             return
 
+        # GET /api/admin/dsh-token — 供面板自动载入 DSH webchat 的访问 token
+        #
+        # 注意：这里返回的是 DSH 侧的凭据明文，安全性完全依赖本 admin 面的既有边界
+        # （admin.token 为空 ⇒ 任何能访问 :3000 的人都能拿到，与 /api/admin/status
+        # 回显 API Key 明文是同一档风险）。仅在 Tailscale 内网使用；若要收紧，先把
+        # admin.token 配上，本端点会自动跟随该校验。
+        if path == "/api/admin/dsh-token" and method == "GET":
+            try:
+                with open(DSH_TOKEN_FILE, "r", encoding="utf-8") as f:
+                    _tok = f.read().strip()
+            except OSError as e:
+                self._send_json({"ok": False, "token": "",
+                                 "error": f"{type(e).__name__}: {e}"})
+                return
+            self._send_json({"ok": bool(_tok), "token": _tok,
+                             "base": DSH_BASE, "file": DSH_TOKEN_FILE})
+            return
+
         # GET /api/admin/status
         if path == "/api/admin/status" and method == "GET":
             keys_summary = {}
@@ -6024,6 +6563,7 @@ iframe{{padding-top:0}}
                 "tailscale_ip": ts_ip,
                 "tailscale_dns": ts_dns,
                 "lane_pool": LANE_POOL.snapshot(),
+                "model_spec": model_spec_summary(),
                 "system": collect_system_metrics(),
             })
             return

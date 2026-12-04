@@ -1,0 +1,51 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-04T17:55:30",
+  "method": {
+    "vision": "gmlx 启用段 mmproj / Ollama capabilities / llama-server --mmproj",
+    "tools": "Ollama capabilities；其余上游无能力接口时为 null（未知即放行）",
+    "modality": "image+text / text / unknown；未知时网关回退名字特征"
+  },
+  "models": {
+    "flash": {
+      "id": "qwen3.8-flash-next",
+      "modality": "image+text",
+      "vision": true,
+      "tools": null,
+      "evidence": {
+        "vision": "gmlx 启用段挂载 ~/models/qwen3.8-flash-next/mmproj-F16.gguf（文件存在）",
+        "tools": "未知"
+      }
+    },
+    "gptoss": {
+      "id": "gpt-oss:20b",
+      "modality": "text",
+      "vision": false,
+      "tools": true,
+      "evidence": {
+        "vision": "Ollama /api/show capabilities=['completion', 'tools', 'thinking']",
+        "tools": "Ollama /api/show capabilities=['completion', 'tools', 'thinking']"
+      }
+    },
+    "mid": {
+      "id": "qwen3-30b-a3b",
+      "modality": "text",
+      "vision": false,
+      "tools": null,
+      "evidence": {
+        "vision": "start-local-lanes.py 启动命令无 --mmproj（同目录也无加载）",
+        "tools": "未知"
+      }
+    },
+    "light": {
+      "id": "qwen3-4b",
+      "modality": "text",
+      "vision": false,
+      "tools": null,
+      "evidence": {
+        "vision": "start-local-lanes.py 启动命令无 --mmproj（同目录也无加载）",
+        "tools": "未知"
+      }
+    }
+  }
+}

@@ -39,9 +39,21 @@
       "tier": 0.3,
       "quality": 0.3,
       "speed": 0.3,
+      "latency": 0.0,
       "pref": 0.15,
-      "quant": 0.1
+      "quant": 0.1,
+      "memory": 0.0
     },
+    "auto_weights_urgent": {
+      "tier": 0.15,
+      "quality": 0.15,
+      "speed": 0.1,
+      "latency": 0.45,
+      "pref": 0.1,
+      "quant": 0.05,
+      "memory": 0.0
+    },
+    "auto_use_spec": true,
     "listen_host": "0.0.0.0",
     "listen_port": 3000
   },

@@ -1,0 +1,968 @@
+{
+  "schema": 1,
+  "method": {
+    "objective_weight": 0.75,
+    "judge_weight": 0.25,
+    "judge_model": "qwen3.8-flash-next (blind, shuffled labels)",
+    "limitation": "judge 自身在被测集合内；盲评降低但不消除自评偏差，故权重仅 0.25",
+    "thinking": "disabled for all models"
+  },
+  "models": {
+    "flash": {
+      "objective_accuracy": 0.9,
+      "objective_detail": {
+        "accuracy": 0.9,
+        "correct": 27,
+        "total": 30,
+        "by_category": {
+          "math": 0.833,
+          "reas": 1.0,
+          "logic": 0.8,
+          "fact": 0.833,
+          "code": 1.0,
+          "instr": 1.0
+        },
+        "elapsed_s": 53.4,
+        "detail": [
+          {
+            "id": "math01",
+            "expected": "83810205",
+            "answer": "83810205",
+            "ok": true
+          },
+          {
+            "id": "math02",
+            "expected": "2",
+            "answer": "2",
+            "ok": true
+          },
+          {
+            "id": "math03",
+            "expected": "1105",
+            "answer": "1121",
+            "ok": false
+          },
+          {
+            "id": "math04",
+            "expected": "0.5",
+            "answer": "我们来计算：\n\n$$\n\\frac{1}{3} + \\frac{1}{6}\n$$\n\n先通分：\n\n$$\n\\frac{1}{3} = \\frac{2}{6}\n$$\n\n所以：\n\n$$\n\\frac{2}{6} + \\frac{1}{6} = \\fra",
+            "ok": true
+          },
+          {
+            "id": "math05",
+            "expected": "58",
+            "answer": "58",
+            "ok": true
+          },
+          {
+            "id": "math06",
+            "expected": "15",
+            "answer": "15",
+            "ok": true
+          },
+          {
+            "id": "reas01",
+            "expected": "9π",
+            "answer": "9π",
+            "ok": true
+          },
+          {
+            "id": "reas02",
+            "expected": "96",
+            "answer": "96",
+            "ok": true
+          },
+          {
+            "id": "reas03",
+            "expected": "10",
+            "answer": "10",
+            "ok": true
+          },
+          {
+            "id": "reas04",
+            "expected": "42",
+            "answer": "42",
+            "ok": true
+          },
+          {
+            "id": "logic01",
+            "expected": "B",
+            "answer": "B",
+            "ok": true
+          },
+          {
+            "id": "logic02",
+            "expected": "B",
+            "answer": "B",
+            "ok": true
+          },
+          {
+            "id": "logic03",
+            "expected": "1/6",
+            "answer": "这是一个经典的概率问题。我们将通过以下步骤进行推导：\n\n### 1. 确定样本空间（总可能性）\n掷一枚公平骰子两次，每次有 6 种可能的结果（1, 2, 3, 4, 5, 6）。\n因此，总的可能结果数（样本空间大小）为：\n$$ 6 \\tim",
+            "ok": false
+          },
+          {
+            "id": "logic04",
+            "expected": "C",
+            "answer": "C",
+            "ok": true
+          },
+          {
+            "id": "logic05",
+            "expected": "D",
+            "answer": "D",
+            "ok": true
+          },
+          {
+            "id": "fact01",
+            "expected": "h2o",
+            "answer": "H₂O",
+            "ok": false
+          },
+          {
+            "id": "fact02",
+            "expected": "木星",
+            "answer": "木星",
+            "ok": true
+          },
+          {
+            "id": "fact03",
+            "expected": "notfound",
+            "answer": "Not Found",
+            "ok": true
+          },
+          {
+            "id": "fact04",
+            "expected": "5",
+            "answer": "5",
+            "ok": true
+          },
+          {
+            "id": "fact05",
+            "expected": "北京",
+            "answer": "北京",
+            "ok": true
+          },
+          {
+            "id": "fact06",
+            "expected": "45",
+            "answer": "45",
+            "ok": true
+          },
+          {
+            "id": "code01",
+            "expected": "6",
+            "answer": "6",
+            "ok": true
+          },
+          {
+            "id": "code02",
+            "expected": "5",
+            "answer": "5",
+            "ok": true
+          },
+          {
+            "id": "code03",
+            "expected": "abc",
+            "answer": "ABC",
+            "ok": true
+          },
+          {
+            "id": "code04",
+            "expected": "[2,1,0]",
+            "answer": "[2, 1, 0]",
+            "ok": true
+          },
+          {
+            "id": "code05",
+            "expected": "[0,1,4,9]",
+            "answer": "[0, 1, 4, 9]",
+            "ok": true
+          },
+          {
+            "id": "instr01",
+            "expected": "42",
+            "answer": "42",
+            "ok": true
+          },
+          {
+            "id": "instr02",
+            "expected": "hello",
+            "answer": "hello",
+            "ok": true
+          },
+          {
+            "id": "instr03",
+            "expected": "2",
+            "answer": "2",
+            "ok": true
+          },
+          {
+            "id": "instr04",
+            "expected": "完成",
+            "answer": "完成",
+            "ok": true
+          }
+        ]
+      },
+      "judge_norm": 0.9667,
+      "judge_detail": {
+        "judge_norm": 0.9667,
+        "dims": {
+          "correct": 5.0,
+          "complete": 4.75,
+          "clarity": 4.75
+        },
+        "detail": [
+          {
+            "id": "sub01",
+            "correct": 5.0,
+            "complete": 5.0,
+            "clarity": 5.0,
+            "norm": 1.0
+          },
+          {
+            "id": "sub02",
+            "correct": 5.0,
+            "complete": 5.0,
+            "clarity": 4.0,
+            "norm": 0.9333333333333333
+          },
+          {
+            "id": "sub03",
+            "correct": 5.0,
+            "complete": 4.0,
+            "clarity": 5.0,
+            "norm": 0.9333333333333333
+          },
+          {
+            "id": "sub04",
+            "correct": 5.0,
+            "complete": 5.0,
+            "clarity": 5.0,
+            "norm": 1.0
+          }
+        ]
+      },
+      "quality_score": 0.9167
+    },
+    "gptoss": {
+      "objective_accuracy": 0.9,
+      "objective_detail": {
+        "accuracy": 0.9,
+        "correct": 27,
+        "total": 30,
+        "by_category": {
+          "math": 0.833,
+          "reas": 1.0,
+          "logic": 0.8,
+          "fact": 0.833,
+          "code": 1.0,
+          "instr": 1.0
+        },
+        "elapsed_s": 131.0,
+        "detail": [
+          {
+            "id": "math01",
+            "expected": "83810205",
+            "answer": "The user asks: \"计算 12345 × 6789。只输出数字。\" That means \"Calculate 12345 × 6789. Only output the number.\" So we need to compu",
+            "ok": false
+          },
+          {
+            "id": "math02",
+            "expected": "2",
+            "answer": "2",
+            "ok": true
+          },
+          {
+            "id": "math03",
+            "expected": "1105",
+            "answer": "1105",
+            "ok": true
+          },
+          {
+            "id": "math04",
+            "expected": "0.5",
+            "answer": "0.5",
+            "ok": true
+          },
+          {
+            "id": "math05",
+            "expected": "58",
+            "answer": "58",
+            "ok": true
+          },
+          {
+            "id": "math06",
+            "expected": "15",
+            "answer": "15",
+            "ok": true
+          },
+          {
+            "id": "reas01",
+            "expected": "9π",
+            "answer": "9π",
+            "ok": true
+          },
+          {
+            "id": "reas02",
+            "expected": "96",
+            "answer": "96",
+            "ok": true
+          },
+          {
+            "id": "reas03",
+            "expected": "10",
+            "answer": "10",
+            "ok": true
+          },
+          {
+            "id": "reas04",
+            "expected": "42",
+            "answer": "42",
+            "ok": true
+          },
+          {
+            "id": "logic01",
+            "expected": "B",
+            "answer": "We have a logic problem: \"所有 A 都是 B；有些 C 是 A。以下哪项必然为真？只输出选项字母。\"\n\nWe have two premises:\n\n1. All A are B. (∀x (A(x) → B(x)",
+            "ok": true
+          },
+          {
+            "id": "logic02",
+            "expected": "B",
+            "answer": "B",
+            "ok": true
+          },
+          {
+            "id": "logic03",
+            "expected": "1/6",
+            "answer": "掷两次公平的六面骰子，点数和为 7 的组合有：\n\n- 1 + 6  \n- 2 + 5  \n- 3 + 4  \n- 4 + 3  \n- 5 + 2  \n- 6 + 1  \n\n共 6 种成功情况。  \n总的可能结果数为 \\(6 \\times 6",
+            "ok": false
+          },
+          {
+            "id": "logic04",
+            "expected": "C",
+            "answer": "C",
+            "ok": true
+          },
+          {
+            "id": "logic05",
+            "expected": "D",
+            "answer": "We need to parse the logic: \"有些鸟会飞\" means \"Some birds can fly.\" In classical logic, \"some\" means at least one. So statem",
+            "ok": true
+          },
+          {
+            "id": "fact01",
+            "expected": "h2o",
+            "answer": "H₂O",
+            "ok": false
+          },
+          {
+            "id": "fact02",
+            "expected": "木星",
+            "answer": "木星",
+            "ok": true
+          },
+          {
+            "id": "fact03",
+            "expected": "notfound",
+            "answer": "Not Found",
+            "ok": true
+          },
+          {
+            "id": "fact04",
+            "expected": "5",
+            "answer": "5",
+            "ok": true
+          },
+          {
+            "id": "fact05",
+            "expected": "北京",
+            "answer": "北京",
+            "ok": true
+          },
+          {
+            "id": "fact06",
+            "expected": "45",
+            "answer": "45",
+            "ok": true
+          },
+          {
+            "id": "code01",
+            "expected": "6",
+            "answer": "6",
+            "ok": true
+          },
+          {
+            "id": "code02",
+            "expected": "5",
+            "answer": "5",
+            "ok": true
+          },
+          {
+            "id": "code03",
+            "expected": "abc",
+            "answer": "ABC",
+            "ok": true
+          },
+          {
+            "id": "code04",
+            "expected": "[2,1,0]",
+            "answer": "[2, 1, 0]",
+            "ok": true
+          },
+          {
+            "id": "code05",
+            "expected": "[0,1,4,9]",
+            "answer": "[0, 1, 4, 9]",
+            "ok": true
+          },
+          {
+            "id": "instr01",
+            "expected": "42",
+            "answer": "42",
+            "ok": true
+          },
+          {
+            "id": "instr02",
+            "expected": "hello",
+            "answer": "hello",
+            "ok": true
+          },
+          {
+            "id": "instr03",
+            "expected": "2",
+            "answer": "2",
+            "ok": true
+          },
+          {
+            "id": "instr04",
+            "expected": "完成",
+            "answer": "完成",
+            "ok": true
+          }
+        ]
+      },
+      "judge_norm": 0.5833,
+      "judge_detail": {
+        "judge_norm": 0.5833,
+        "dims": {
+          "correct": 3.5,
+          "complete": 3.0,
+          "clarity": 2.25
+        },
+        "detail": [
+          {
+            "id": "sub01",
+            "correct": 5.0,
+            "complete": 4.0,
+            "clarity": 1.0,
+            "norm": 0.6666666666666666
+          },
+          {
+            "id": "sub02",
+            "correct": 3.0,
+            "complete": 3.0,
+            "clarity": 2.0,
+            "norm": 0.5333333333333333
+          },
+          {
+            "id": "sub03",
+            "correct": 2.0,
+            "complete": 1.0,
+            "clarity": 1.0,
+            "norm": 0.26666666666666666
+          },
+          {
+            "id": "sub04",
+            "correct": 4.0,
+            "complete": 4.0,
+            "clarity": 5.0,
+            "norm": 0.8666666666666667
+          }
+        ]
+      },
+      "quality_score": 0.8208
+    },
+    "mid": {
+      "objective_accuracy": 0.8,
+      "objective_detail": {
+        "accuracy": 0.8,
+        "correct": 24,
+        "total": 30,
+        "by_category": {
+          "math": 0.667,
+          "reas": 1.0,
+          "logic": 0.6,
+          "fact": 0.833,
+          "code": 0.8,
+          "instr": 1.0
+        },
+        "elapsed_s": 9.9,
+        "detail": [
+          {
+            "id": "math01",
+            "expected": "83810205",
+            "answer": "83810205",
+            "ok": true
+          },
+          {
+            "id": "math02",
+            "expected": "2",
+            "answer": "2",
+            "ok": true
+          },
+          {
+            "id": "math03",
+            "expected": "1105",
+            "answer": "1048576 + 81 = 1048657",
+            "ok": false
+          },
+          {
+            "id": "math04",
+            "expected": "0.5",
+            "answer": "我们来一步步计算：\n\n1. 先计算分数相加：\n\n$$\n\\frac{1}{3} + \\frac{1}{6}\n$$\n\n找到公分母，3 和 6 的最小公倍数是 6：\n\n$$\n\\frac{1}{3} = \\frac{2}{6}, \\quad \\fr",
+            "ok": true
+          },
+          {
+            "id": "math05",
+            "expected": "58",
+            "answer": "58",
+            "ok": true
+          },
+          {
+            "id": "math06",
+            "expected": "15",
+            "answer": "7",
+            "ok": false
+          },
+          {
+            "id": "reas01",
+            "expected": "9π",
+            "answer": "9π",
+            "ok": true
+          },
+          {
+            "id": "reas02",
+            "expected": "96",
+            "answer": "96",
+            "ok": true
+          },
+          {
+            "id": "reas03",
+            "expected": "10",
+            "answer": "10",
+            "ok": true
+          },
+          {
+            "id": "reas04",
+            "expected": "42",
+            "answer": "42",
+            "ok": true
+          },
+          {
+            "id": "logic01",
+            "expected": "B",
+            "answer": "B",
+            "ok": true
+          },
+          {
+            "id": "logic02",
+            "expected": "B",
+            "answer": "B",
+            "ok": true
+          },
+          {
+            "id": "logic03",
+            "expected": "1/6",
+            "answer": "我们来计算掷一枚**公平骰子两次**，**点数和为 7 的概率**。\n\n---\n\n### 第一步：确定总的可能结果数\n\n一枚骰子有 6 个面，点数为 1 到 6。\n\n掷两次骰子，总共有：\n\n$$\n6 \\times 6 = 36\n$$\n\n种可",
+            "ok": false
+          },
+          {
+            "id": "logic04",
+            "expected": "C",
+            "answer": "C. 混合",
+            "ok": true
+          },
+          {
+            "id": "logic05",
+            "expected": "D",
+            "answer": "C. 所有鸟都不会飞",
+            "ok": false
+          },
+          {
+            "id": "fact01",
+            "expected": "h2o",
+            "answer": "H₂O",
+            "ok": false
+          },
+          {
+            "id": "fact02",
+            "expected": "木星",
+            "answer": "木星",
+            "ok": true
+          },
+          {
+            "id": "fact03",
+            "expected": "notfound",
+            "answer": "Not Found",
+            "ok": true
+          },
+          {
+            "id": "fact04",
+            "expected": "5",
+            "answer": "5",
+            "ok": true
+          },
+          {
+            "id": "fact05",
+            "expected": "北京",
+            "answer": "北京",
+            "ok": true
+          },
+          {
+            "id": "fact06",
+            "expected": "45",
+            "answer": "45",
+            "ok": true
+          },
+          {
+            "id": "code01",
+            "expected": "6",
+            "answer": "6",
+            "ok": true
+          },
+          {
+            "id": "code02",
+            "expected": "5",
+            "answer": "6",
+            "ok": false
+          },
+          {
+            "id": "code03",
+            "expected": "abc",
+            "answer": "ABC",
+            "ok": true
+          },
+          {
+            "id": "code04",
+            "expected": "[2,1,0]",
+            "answer": "[2, 1, 0]",
+            "ok": true
+          },
+          {
+            "id": "code05",
+            "expected": "[0,1,4,9]",
+            "answer": "[0, 1, 4, 9]",
+            "ok": true
+          },
+          {
+            "id": "instr01",
+            "expected": "42",
+            "answer": "42",
+            "ok": true
+          },
+          {
+            "id": "instr02",
+            "expected": "hello",
+            "answer": "hello",
+            "ok": true
+          },
+          {
+            "id": "instr03",
+            "expected": "2",
+            "answer": "2",
+            "ok": true
+          },
+          {
+            "id": "instr04",
+            "expected": "完成",
+            "answer": "完成",
+            "ok": true
+          }
+        ]
+      },
+      "judge_norm": 0.9,
+      "judge_detail": {
+        "judge_norm": 0.9,
+        "dims": {
+          "correct": 4.75,
+          "complete": 4.0,
+          "clarity": 4.75
+        },
+        "detail": [
+          {
+            "id": "sub01",
+            "correct": 5.0,
+            "complete": 4.0,
+            "clarity": 5.0,
+            "norm": 0.9333333333333333
+          },
+          {
+            "id": "sub02",
+            "correct": 5.0,
+            "complete": 4.0,
+            "clarity": 5.0,
+            "norm": 0.9333333333333333
+          },
+          {
+            "id": "sub03",
+            "correct": 5.0,
+            "complete": 5.0,
+            "clarity": 5.0,
+            "norm": 1.0
+          },
+          {
+            "id": "sub04",
+            "correct": 4.0,
+            "complete": 3.0,
+            "clarity": 4.0,
+            "norm": 0.7333333333333333
+          }
+        ]
+      },
+      "quality_score": 0.825
+    },
+    "light": {
+      "objective_accuracy": 0.7,
+      "objective_detail": {
+        "accuracy": 0.7,
+        "correct": 21,
+        "total": 30,
+        "by_category": {
+          "math": 0.667,
+          "reas": 1.0,
+          "logic": 0.6,
+          "fact": 0.667,
+          "code": 0.4,
+          "instr": 1.0
+        },
+        "elapsed_s": 32.9,
+        "detail": [
+          {
+            "id": "math01",
+            "expected": "83810205",
+            "answer": "12345 × 6789 = 83859205",
+            "ok": false
+          },
+          {
+            "id": "math02",
+            "expected": "2",
+            "answer": "3",
+            "ok": false
+          },
+          {
+            "id": "math03",
+            "expected": "1105",
+            "answer": "1024 + 81 = 1105",
+            "ok": true
+          },
+          {
+            "id": "math04",
+            "expected": "0.5",
+            "answer": "我们来计算 $ \\frac{1}{3} + \\frac{1}{6} $。\n\n### 第一步：通分\n两个分数的分母分别是 3 和 6，最小公倍数是 6。\n\n$$\n\\frac{1}{3} = \\frac{2}{6}\n$$\n\n所以：\n\n$$\n\\f",
+            "ok": true
+          },
+          {
+            "id": "math05",
+            "expected": "58",
+            "answer": "等差数列的第 $ n $ 项公式为：\n\n$$\na_n = a_1 + (n - 1)d\n$$\n\n其中：\n- $ a_1 = 1 $（首项）\n- $ d = 3 $（公差）\n- $ n = 20 $（求第 20 项）\n\n代入公式：\n\n$$\na",
+            "ok": true
+          },
+          {
+            "id": "math06",
+            "expected": "15",
+            "answer": "我们来逐步计算：\n\n首先计算 $ f(3) $：\n\n$$\nf(3) = 2 \\cdot 3 + 1 = 6 + 1 = 7\n$$\n\n然后计算 $ f(f(3)) = f(7) $：\n\n$$\nf(7) = 2 \\cdot 7 + 1 = 14",
+            "ok": true
+          },
+          {
+            "id": "reas01",
+            "expected": "9π",
+            "answer": "9π",
+            "ok": true
+          },
+          {
+            "id": "reas02",
+            "expected": "96",
+            "answer": "100 × (1 + 20%) × (1 - 20%) = 100 × 1.2 × 0.8 = 96",
+            "ok": true
+          },
+          {
+            "id": "reas03",
+            "expected": "10",
+            "answer": "10",
+            "ok": true
+          },
+          {
+            "id": "reas04",
+            "expected": "42",
+            "answer": "数列：2, 6, 12, 20, 30, ?\n\n观察数列的变化：\n\n- 6 - 2 = 4  \n- 12 - 6 = 6  \n- 20 - 12 = 8  \n- 30 - 20 = 10  \n\n可以看出，差值依次为：4, 6, 8, 10，",
+            "ok": true
+          },
+          {
+            "id": "logic01",
+            "expected": "B",
+            "answer": "根据题设：\n\n- 所有 A 都是 B；\n- 有些 C 是 A。\n\n我们来分析选项：\n\n**A. 所有 C 都是 B**  \n不一定为真。因为“有些 C 是 A”，而“所有 A 都是 B”，但不能推出“所有 C 都是 B”。\n\n**B. 有些",
+            "ok": true
+          },
+          {
+            "id": "logic02",
+            "expected": "B",
+            "answer": "已知：\n\n- 命题 $ P \\rightarrow Q $ 为真；\n- $ Q $ 为假。\n\n我们来分析：\n\n### 1. $ Q $ 为假，即 $ Q $ 为假。\n\n### 2. $ P \\rightarrow Q $ 为真。\n\n我们知道",
+            "ok": true
+          },
+          {
+            "id": "logic03",
+            "expected": "1/6",
+            "answer": "我们来计算掷一枚公平骰子两次，点数和为7的概率。\n\n---\n\n### 步骤 1：确定所有可能的结果\n\n掷一枚骰子两次，每个骰子有6个面，所以总共有：\n\n$$\n6 \\times 6 = 36\n$$\n\n种等可能的结果。\n\n---\n\n### 步骤",
+            "ok": false
+          },
+          {
+            "id": "logic04",
+            "expected": "C",
+            "answer": "这个问题是一个经典的逻辑题，关键在于**所有标签都错了**，所以每个盒子的实际内容都不符合标签。\n\n我们有三个盒子，分别标有：\n\n- A: 苹果  \n- B: 橙子  \n- C: 混合  \n\n**已知：所有标签都错了**，所以：\n\n- A ",
+            "ok": false
+          },
+          {
+            "id": "logic05",
+            "expected": "D",
+            "answer": "已知「有些鸟会飞」为真，即存在至少一种鸟会飞。\n\n我们来分析各选项：\n\nA. **所有鸟都会飞** —— 不能确定为假，因为「有些鸟会飞」并不排除其他鸟也可能会飞，所以这个命题可能为真，也可能为假，但**不必然为假**。\n\nB. **有些鸟",
+            "ok": true
+          },
+          {
+            "id": "fact01",
+            "expected": "h2o",
+            "answer": "H₂O",
+            "ok": false
+          },
+          {
+            "id": "fact02",
+            "expected": "木星",
+            "answer": "木星",
+            "ok": true
+          },
+          {
+            "id": "fact03",
+            "expected": "notfound",
+            "answer": "Not Found",
+            "ok": true
+          },
+          {
+            "id": "fact04",
+            "expected": "5",
+            "answer": "5",
+            "ok": true
+          },
+          {
+            "id": "fact05",
+            "expected": "北京",
+            "answer": "北京",
+            "ok": true
+          },
+          {
+            "id": "fact06",
+            "expected": "45",
+            "answer": "53",
+            "ok": false
+          },
+          {
+            "id": "code01",
+            "expected": "6",
+            "answer": "6",
+            "ok": true
+          },
+          {
+            "id": "code02",
+            "expected": "5",
+            "answer": "我们来逐步分析这个 Python 表达式：\n\n```python\nlen([x for x in range(10) if x % 2 == 0])\n```\n\n1. `range(10)` 生成一个从 0 到 9 的整数序列：`[0, 1,",
+            "ok": false
+          },
+          {
+            "id": "code03",
+            "expected": "abc",
+            "answer": "`'abc'.upper()` 的结果是 `'ABC'`。",
+            "ok": false
+          },
+          {
+            "id": "code04",
+            "expected": "[2,1,0]",
+            "answer": "Python 表达式 `list(range(3))[::-1]` 的结果是：\n\n```\n[2, 1, 0]\n```\n\n### 解释：\n\n1. `range(3)` 生成一个从 0 到 2 的整数序列：`0, 1, 2`。\n2. `list",
+            "ok": false
+          },
+          {
+            "id": "code05",
+            "expected": "[0,1,4,9]",
+            "answer": "这段 Python 代码的输出是：\n\n```\n[0, 1, 4, 9]\n```\n\n### 解释：\n\n- 函数 `f()` 定义为：`def f(): return [i*i for i in range(4)]`\n- `range(4)` ",
+            "ok": true
+          },
+          {
+            "id": "instr01",
+            "expected": "42",
+            "answer": "42",
+            "ok": true
+          },
+          {
+            "id": "instr02",
+            "expected": "hello",
+            "answer": "hello",
+            "ok": true
+          },
+          {
+            "id": "instr03",
+            "expected": "2",
+            "answer": "2",
+            "ok": true
+          },
+          {
+            "id": "instr04",
+            "expected": "完成",
+            "answer": "完成",
+            "ok": true
+          }
+        ]
+      },
+      "judge_norm": 0.8833,
+      "judge_detail": {
+        "judge_norm": 0.8833,
+        "dims": {
+          "correct": 5.0,
+          "complete": 3.75,
+          "clarity": 4.5
+        },
+        "detail": [
+          {
+            "id": "sub01",
+            "correct": 5.0,
+            "complete": 4.0,
+            "clarity": 5.0,
+            "norm": 0.9333333333333333
+          },
+          {
+            "id": "sub02",
+            "correct": 5.0,
+            "complete": 4.0,
+            "clarity": 5.0,
+            "norm": 0.9333333333333333
+          },
+          {
+            "id": "sub03",
+            "correct": 5.0,
+            "complete": 5.0,
+            "clarity": 5.0,
+            "norm": 1.0
+          },
+          {
+            "id": "sub04",
+            "correct": 5.0,
+            "complete": 2.0,
+            "clarity": 3.0,
+            "norm": 0.6666666666666666
+          }
+        ]
+      },
+      "quality_score": 0.7458
+    }
+  }
+}

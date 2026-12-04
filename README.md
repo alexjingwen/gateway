@@ -245,13 +245,17 @@ launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.token-gateway.server
 score = Σ (wᵢ × fᵢ) / Σ wᵢ
 ```
 
-| 因子 | 含义 | 默认权重 | 打分方式（0~1） |
+| 因子 | 含义 | 本机部署权重 | 打分方式（0~1） |
 |---|---|---|---|
-| `tier` | **分档适配** | **0.50** | 模型参数量与本档理想值的**对数距离高斯衰减** `exp(-d²/2σ²)`，σ = 0.35/0.55/0.70（轻/常/深）；深度档只惩罚「偏小」，更大的模型同样算贴合 |
-| `quality` | **绝对质量** | **0.05** | 参数量在候选池内的对数位置归一化；参数量取 Ollama `details.parameter_size`，缺失时解析模型名（`A10B` 激活参数会被忽略） |
+| `tier` | **分档适配** | **0.35** | 模型参数量与本档理想值的**对数距离高斯衰减** `exp(-d²/2σ²)`，σ = 0.35/0.55/0.70（轻/常/深）；深度档只惩罚「偏小」，更大的模型同样算贴合 |
+| `quality` | **分任务实测质量** | **0.20** | 取 `model-spec.json` 中**该请求任务族**的客观题正确率（竞赛 / 代码 / 网页文本 / 网页视觉）；规格缺失才回退参数量对数位置 |
+| `speed` | **实测吞吐** | **0.30** | `tau/(tau+t)`，t 为该模型在**同 prompt 规模桶**内的实测耗时中位数（`tau` 默认 10s）；桶内不足 12 条样本时返回中性 0.40，**不用参数量猜** |
+| `latency` | **响应时间** | **0.00**（常驻不加权） | 由 `model-spec.json` 的 TTFT/短输出端到端归一化得出；权重 >0 才参与。请求标记为急需时切到 `auto_weights_urgent`（该档 0.45） |
 | `pref` | 显式优先 | 0.15 | `global.auto_quality` 表内第 1 位 1.0，之后 `0.85^i`；未配置该表时此因子整体剔除 |
 | `quant` | 量化保真 | 0.10 | `F32/BF16/F16 = 1.0 → Q8 ≈ 0.67 → Q4 ≈ 0.17 → Q3/Q2 = 0` |
-| `speed` | **实测速度** | **0.30** | `tau/(tau+t)`，t 为该模型在**同 prompt 规模桶**内的实测耗时中位数（`tau` 默认 10s）；桶内不足 12 条样本时返回中性 0.40，**不用参数量猜** |
+| `memory` | 内存占用 | 0.10 | `max(权重, RSS+KV)` 在候选池内反向归一化；规格缺失给中性 0.5 |
+
+代码内置默认是 `tier/quality/speed` 各 0.30、`latency/memory` 为 0；上表是**本机部署值**（`config.json` 覆盖），两者不一致时以 config 为准。
 
 要点：
 
@@ -295,6 +299,45 @@ TG_AUTO_TIER_LIGHT_CHARS=600
 - 想一律用最强：`quality` 调到 0.8 以上并把 `speed` 降到 0，或直接 `TG_AUTO_STRATEGY=quality`。
 - 想更偏向实测最快的模型：把 `speed` 提到 0.5 以上；反过来把 `speed` 设为 0 即完全忽略实测耗时。
 - 速度样本冷启动（新部署、新模型）：窗口内不足 `TG_SPEED_MIN_SAMPLES` 条时该因子给中性 0.40，运行 `TG_SPEED_MIN_SAMPLES` 次后会自然校准；也可调大 `TG_SPEED_TAU` 让速度分更平缓。
+
+#### 实测规格 `model-spec/`：四个维度 + 能力硬约束
+
+`quality` / `speed` / `latency` / `memory` 四个因子不再靠参数量或名字猜，而是由 `model-spec/` 里的脚本**实测**产出快照 `model-spec.json`，网关按文件 mtime 自动重载（路径由 `TG_MODEL_SPEC` 指定，默认 `~/.ollama-token-gateway/model-spec/model-spec.json`）。`auto_use_spec`（默认 true）可整体回退到旧的启发式。
+
+| 脚本 | 产出 | 口径 |
+|---|---|---|
+| `bench_speed.py` | `speed.json` | 受控独占下按 prompt 规模（1k/5k/20k）测 prefill 与 decode tok/s，另测并发降速因子 |
+| `bench_latency.py` | `latency.json` | 流式首 token（TTFT）中位数与 p95、短输出端到端耗时、并发下 TTFT |
+| `bench_quality.py` | `quality.json` | 混合题库客观正确率 0.75 + flash 盲评 0.25，仅作总质量与回退 |
+| `bench_quality_tasks.py` | `quality_tasks.json` | **按任务族分测**，见下表；客观题程序化核对，错误样本（上游 5xx）重试后仍失败则不进分母 |
+| `bench_capability.py` | `capability.json` | 实测模态与工具能力：`mmproj` 挂载证据、`/api/show` 的 capabilities、真实带图请求探测 |
+| `bench_memory.py` | `memory.json` | GGUF 权重字节 + `proc_pidinfo` RSS + KV 推算，取 `max(权重, RSS+KV)` |
+| `run_spec.py` | `model-spec.json` | 合并上述结果，在候选池内归一化出 `decision.{quality,speed,latency,memory}` |
+
+任务族（`quality.by_task`，全部为 0~1 正确率，括号内为有效样本）：
+
+| 任务族 | 题量 | 输入形态 | 说明 |
+|---|---|---|---|
+| `contest` | 50 | 纯文本 | 竞赛解题：数论、组合、概率、图论、递推、算法计数 |
+| `code` | 50 | 纯文本 | 代码工程：语言语义、调试、复杂度、SQL/Docker/Git/HTTP、异步与异常 |
+| `agent_text` | 50 | 纯文本 | 网页操控的**文本场景**：DOM/CSS/XPath、shadow DOM、无障碍树、表单、遮罩拦截、截图与坐标决策 |
+| `agent_ocr` | 24 | **真实图片**（合成截图） | 视觉接地的网页操控：验证码、按钮文字、勾选态、进度、金额、图表读数、错误码 |
+
+两个关键约束：
+
+- **能力是硬约束，不是分数**：`capabilities.vision=false` 的模型在带图请求里直接出局，不会因为质量分高而被选中；`agent_ocr` 对它们记 `N/A`（`skipped`），既不是 0 也不是满分。旧实现只按模型名里的 `vl/vision` 判断，导致名字不含视觉关键字的视觉模型（本机 flash 挂了 `mmproj`）被当成文本模型、图片在网关侧被丢掉。
+- **任务族判定**：`_auto_req_task()` 先看工具名，再看正文关键词，优先级 `agent > code > contest`；消息里出现 `image_url` 时网页类请求升级为 `agent_ocr`。判错族只影响取哪一列质量分，不改变候选池。
+
+#### 急需标记（实时场景）
+
+`latency` 常驻但默认权重为 0，因此**现有路由行为不变**。是否抬高它完全由请求侧显式打标决定，网关不从 `max_tokens` 反推意图：
+
+| 通道 | 写法 |
+|---|---|
+| 请求头 | `X-Gateway-Urgent: 1` 或 `X-Gateway-Priority: latency` |
+| 请求体 | `"urgent": true` / `"priority": "latency"` / `"latency_priority": true` |
+
+标记命中后切到 `auto_weights_urgent`（`latency` 0.45 主导、`tier` 与 `speed` 让位），请求体里的私有字段在转发前剥离，不会传到上游。显式否定（`0/false/off/normal`）同样生效。实测效果：21k 字符的深度请求在无标记时走 122B（TTFT 619ms），标记后改走 30B-A3B（TTFT 22ms）；带图请求仍受视觉能力硬约束，无法被标记绕过。
 
 #### 质量排序规则（`quality` 策略）
 
@@ -1191,14 +1234,17 @@ thinking —— 27B 从 30.0 tok/s 掉到 12.5 tok/s。原生 `llama-server` 保
 **分档参数**（`global.auto_*`，本机取值）：
 
 ```json
-"auto_quality": ["qwen3.8-flash-next", "qwen3-30b-a3b", "qwen3-4b"],
+"auto_quality": ["qwen3.8-flash-next", "qwen3-30b-a3b", "qwen3-4b", "gpt-oss:20b"],
 "auto_tier_ideals": [4, 30, 122],
-"auto_weights": {"tier": 0.50, "quality": 0.05, "speed": 0.30, "pref": 0.15, "quant": 0.10}
+"auto_weights": {"tier": 0.35, "quality": 0.20, "speed": 0.30,
+                 "latency": 0.0, "pref": 0.15, "quant": 0.10, "memory": 0.10}
 ```
 
 三处调整各有原因：`auto_quality` 非空时候选池被**硬收窄到表内**（原先只有 flash，日志恒为
-"1 个候选"，分档再好也只能选 125B）；`quality` 因子是候选池内参数量的对数位置，**无条件奖励最大模型**，
-与轻量档语义直接冲突，故压到 0.05；轻量档理想值 8 → 4，否则 4B 永远差一个对数距离。
+"1 个候选"，分档再好也只能选 125B）；轻量档理想值 8 → 4，否则 4B 永远差一个对数距离；
+`quality` 在旧实现里是「候选池内参数量的对数位置」，**无条件奖励最大模型**、与轻量档语义直接冲突，
+故一度压到 0.05。改为 `model-spec.json` 的分任务实测正确率后，质量分不再与参数量共线
+（本机 4B 的竞赛分 0.72、20B 的代码分 1.00），才回升到 0.20。
 
 **实测（本机）**：轻量命中 `qwen3-4b` 综合 0.677–0.752；459 字符以上进常规命中 `qwen3-30b-a3b` 0.721；
 带工具的深档命中 `qwen3.8-flash-next` 0.893。27B 已进 `auto_exclude`，显式调用仍 200（回退路径保留）。
@@ -1251,7 +1297,9 @@ python3 ~/.ollama-token-gateway/tools/start-gateway.py               # 重启网
 | `auto_tier_ideals` | number[] | `[8, 30, 122]` | 轻量/常规/深度三档的理想参数量（B） |
 | `auto_tier_light_chars` | int | `400` | 轻量档输入字符上限 |
 | `auto_tier_deep_chars` | int | `3000` | 深度档输入字符阈值 |
-| `auto_weights` | object \| string | `{tier:0.30, quality:0.30, speed:0.30, pref:0.15, quant:0.10}` | 综合打分权重，可写对象或 `"tier=0.5,quality=0.3"` 字符串；分档/质量/速度默认等权 |
+| `auto_weights` | object \| string | `{tier:0.30, quality:0.30, speed:0.30, latency:0.0, pref:0.15, quant:0.10, memory:0.0}` | 综合打分权重，可写对象或 `"tier=0.35,quality=0.2"` 字符串；分档/质量/速度默认等权，`latency` 与 `memory` 默认 0（常驻但不加权） |
+| `auto_weights_urgent` | object \| string | `{tier:0.15, quality:0.15, speed:0.10, latency:0.45, pref:0.10, quant:0.05}` | 请求被标记为急需（`X-Gateway-Urgent: 1` 等）时替代上表，`latency` 主导 |
+| `auto_use_spec` | bool | `true` | 是否用 `model-spec.json` 的实测结果替代启发式；设 false 整体回退到参数量代理 |
 | `listen_host` | string | `0.0.0.0` | 监听地址 |
 | `listen_port` | int | `3000` | 监听端口（优先于 `TG_PORT`） |
 
@@ -2176,6 +2224,7 @@ python3 tools/mem-watchdog.py --temp-table  # 不进回归：打印 水位→τ�
 
 | 日期 | 提交 | 内容 |
 |---|---|---|
+| 2026-12-04 | 本次推送 | **auto 的质量与速度改为实测四维 + 能力硬约束**。①`quality` 不再用参数量代理，改读 `model-spec.json` 里**按任务族分测**的客观正确率（`contest`/`code`/`agent_text` 各 50 题、`agent_ocr` 24 张合成截图），`_auto_req_task()` 按工具名与正文关键词判族（优先级 `agent > code > contest`），带图升级为 `agent_ocr`。扩样暴露了旧结论的噪声：12 题时「4B 竞赛最强」在 30 题时即被推翻（0.83→0.73）。②新增 **能力维度**（`bench_capability.py`）：`vision` 由 `mmproj` 挂载、`/api/show` capabilities 与真实带图请求探测三方交叉确认，作为**硬约束**参与过滤而非加权分数；旧 `_auto_is_vlm()` 只按名字含 `vl/vision` 判断，而本机 flash 名字不含视觉关键字、实际挂了 `mmproj`，带图请求因此被判给文本模型、图片在网关侧被丢弃。③新增 **`latency` 因子**（`bench_latency.py`：TTFT 中位数/p95、短输出端到端、并发 TTFT）。它与 `speed` 排序并不一致——flash 的 decode 有 50 tok/s，TTFT 却 619ms（p95 1476ms、并发 1897ms），而 30B-A3B 只有 22ms，用长上下文吞吐代表实时性会得出反向结论。④**急需标记**：`latency` 常驻但默认权重 0（不改变现网路由），请求侧显式打标（`X-Gateway-Urgent: 1`、`X-Gateway-Priority: latency` 或 body `urgent/priority/latency_priority`）才切到 `auto_weights_urgent`（latency 0.45 主导），私有字段转发前剥离。实测 21k 字符深度请求由 122B 改走 30B-A3B。⑤规格工具链入库 `model-spec/`（含 24 张可复现截图与生成脚本 `make_agent_ocr_fixtures.swift`，Pillow 不可用故走 Swift + CoreGraphics）；上游 5xx 重试 2 次后仍失败则该样本不进分母，面板标注 `⚠N 上游错`。⑥`spec_common.py` 的硬编码网关 key 改为 `TG_API_KEY` 环境变量或本机 `.key`（600，被 `*.key` 挡住），与 11-22 的密钥外置口径一致。权重按实测调整为 `tier 0.35 / quality 0.20`（原 0.50 / 0.05），带图请求走 `agent_ocr` 单一候选。 |
 | 2026-11-23 | 本次推送（二） | **两处保守修正：探测端点与 3000 的守护归属说明**。①`tg_watchdog.probe()` 原先只打 `/v1/models`，而 Ollama 每次列举模型都会解析元数据，对缺 `tokenizer.chat_template` 的模型（本机 `gemma4:latest`）打一条 WARN——10s 一次巡检即 **7000 条/天，占 `ollama-lane.log` 的 48%**，真告警被淹。改为依次探 `/health` → `/api/version` → `/v1/models`，**任一 2xx 即健康**：这个判据是对旧判据（只看 `/v1/models`）的**严格超集**，不会因为换端点把健康实例判死（那会触发自杀式重启，2026-11-12 踩过）；4xx/5xx 视为"该后端没这个端点"继续试下一个，连接层失败直接返回。实测：8090/11437/11438 命中 `/health`、11434/11436（Ollama）命中 `/api/version`，改后 120 秒内新增 WARN **0 条**（改前 12 条）。②`resolve_targets()` 里"3000 让给 launchd"的日志从 `warn` 降为 `info`：plist 常驻 `~/Library/LaunchAgents`，`bootout` 只活到下次重启，重启后 job 会自动装回来（本次实测 `state=running`、`runs=1`、`never exited`），所以"让出"是稳态而非异常。**让路逻辑保留**——万一 job 被移除，`_launchd_owns_gateway()` 变 False，supervisor 会自动把 3000 收回来守，不会出现无人管。回归：`test_watchdog` 全过、`supervisor --selftest` ALL PASS（且不污染生产日志）、`flash_runtime 33`、`model_list_cache 19/19`、`env_guard 21/21`、`serial_lock 26`、`model_fallback 21/21`。 |
 | 2026-11-23 | 本次推送 | **补上重启恢复链的缺口：本机泳道无人守护**。11-23 00:52 系统重启后，`mid` :11437 / `light` :11438 两条 llama-server 泳道**静默缺位 19.5 小时**——`supervisor.py` 的目标只有 `[8090, 11436, 3000]`，没有任何 launchd job，它们由 `start-local-lanes.py` 手工拉起，进程一退就没人管。更糟的是 `/v1/models` 静态登记了这两个模型名，`verify_e2e` 因此每轮都报"通过"，实际请求是 `502 bad_gateway`（且 Ollama 里无同名可回退），三档路由的 light/mid 两档完全不可用。新增 `check_local_lanes()`：每轮对两个端口做 TCP 探活（HTTP 任意码即算活，不发推理请求、不占串行闸门），失联才出声，并按两条护栏拉起——**10 分钟冷却**（30B 加载吃约 14G，不能每 60s 重试）与**内存已用 ≥80% 不动手**（重启根因未查证，压力下再加载等于加码）。同时修掉两个次要问题：`TG_BASE` 从 Tailscale MagicDNS 域名改为 `127.0.0.1:3000`（重启后 MagicDNS 未就绪会误报 `HTTP 000`，实测 00:54 一次）；停用 Docker Desktop 检查（本机只有一个 7 周前 Exited 的 qdrant 容器，网关栈不用 Docker，而它每次启动吃 8–16G 并重配 vmnet）。验证：6 个分支单测（通/断/冷却/内存护栏/恢复事件/稳态静默）+ 真实 `kill` 掉 light 后守护在下一轮 1 秒内拉起、端口回 415、两个模型真打 OK。 |
 | 2026-11-22 | 本次推送 | **自愈脚本入库 + 每日真打探测**。`/v1/models` 只证明"网关登记了哪些 id"，不证明"后端能出 token"——MLX OOM、泳道 502、权重被换时列表照样 200，名单校验看不出来。`deploy/dsh-self-heal.sh` 现在两层并行：`verify_e2e` 每 60s 扫列表并与快照比对（存在性 + 变化发现），`probe_models_daily` 每天真打一次候选（可用性）。每日一次用**日期戳**判定而非固定时刻——60s 轮询 + 机器休眠会让"凌晨 3 点"漂移，日期戳幂等，睡醒首轮自动补扫；探测范围默认取 `config.json` 的 `auto_quality`（列表里的 `nomic-embed-text` 是 embedding 模型，无差别打 chat 必 400；全量需 `SELFHEAL_PROBE_ALL=1`），且**不探 `auto` 别名**——那会走分档并累加 RL bandit 的 arm 计数，每天一次等于往真实使用统计里掺假样本。告警事件性：新失败 warn / 持续失败 info / 恢复 info / 每天一条汇总，当天其余 1439 轮零输出。失败不改 rc（不把主巡检判成未通过），报告 `.probe-models.json` 里同时留 `count`/`ids` 当日全量名单，可回溯"那天有哪些模型"。**契约自检扩展**：`--lint` 从只扫 `verify_e2e` 改为逐函数扫（新增函数即新硬编码温床），并新增 `--probe` 强制重测入口（放在单例锁之前，只读网络、不碰 PID 锁）。**密钥外置**：脚本里原先硬编码现网 API key 与 Tailscale 私有域名，入库前改为读 `~/.dsh/env`（600，gitignore），脚本内零 key、零私有域名、零 `/Users/<name>` 绝对路径。实测：探测 3/3（11~15s，含模型切换/加载；`_min_max_tokens_for()` 会把 `max_tokens=8` 抬到 1024/2048 下限，故不能用墙钟算吞吐），同日重启静默、stamp 改昨天即补扫。 |

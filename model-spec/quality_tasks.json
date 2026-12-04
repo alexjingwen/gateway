@@ -1,0 +1,5168 @@
+{
+  "schema": 2,
+  "method": {
+    "tasks": {
+      "contest": "竞赛解题：数学/信息学风格，程序化核对答案",
+      "code": "代码工程：语言语义、调试、复杂度、工具链",
+      "agent_text": "网页操控-文本接地：HTML/DOM/文字/浏览器 API，工具已把页面文本化，模型不接触像素",
+      "agent_ocr": "网页操控-视觉接地：从截图读取验证码/按钮/表单/数值，仅 vision=true 模型可测"
+    },
+    "per_task": 50,
+    "per_task_ocr": 24,
+    "ocr_scope": "仅 capability.json 中 vision=true 的模型参与；其余记 null（N/A），不按 0 分计入",
+    "score": "每族 = 该族客观题正确率（0~1）；agent_ocr 的 null 表示不具备视觉能力，而非 0 分",
+    "checker": "bench_quality.check + 结论行优先复核（task_check）；上游 500 重试 2 次，仍失败的样本不进分母",
+    "limitation": "agent_text 为结构化文本场景，非真实浏览器执行；agent_ocr 为合成截图，非真实站点；题目固定，存在过拟合风险，故只作为相对排序信号",
+    "thinking": "disabled",
+    "fixtures": "fixtures/agent_ocr/*.png 由 make_agent_ocr_fixtures.swift 可复现生成（800x450）"
+  },
+  "models": {
+    "flash": {
+      "task_accuracy": {
+        "contest": 0.8478,
+        "code": 0.96,
+        "agent_text": 0.96,
+        "agent_ocr": 0.9565
+      },
+      "by_task": {
+        "contest": {
+          "accuracy": 0.8478,
+          "correct": 39,
+          "total": 46,
+          "errors": 4
+        },
+        "code": {
+          "accuracy": 0.96,
+          "correct": 48,
+          "total": 50,
+          "errors": 0
+        },
+        "agent_text": {
+          "accuracy": 0.96,
+          "correct": 48,
+          "total": 50,
+          "errors": 0
+        },
+        "agent_ocr": {
+          "accuracy": 0.9565,
+          "correct": 22,
+          "total": 23,
+          "errors": 1,
+          "skipped": false
+        }
+      },
+      "elapsed_s": 390.1,
+      "detail": [
+        {
+          "id": "contest01",
+          "task": "contest",
+          "expected": "3",
+          "answer": "1",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest02",
+          "task": "contest",
+          "expected": "10",
+          "answer": "10",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest03",
+          "task": "contest",
+          "expected": "55",
+          "answer": "55",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest04",
+          "task": "contest",
+          "expected": "8",
+          "answer": "6",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest05",
+          "task": "contest",
+          "expected": "12",
+          "answer": "12",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest06",
+          "task": "contest",
+          "expected": "3.5",
+          "answer": "3",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest07",
+          "task": "contest",
+          "expected": "15",
+          "answer": "15",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest08",
+          "task": "contest",
+          "expected": "10",
+          "answer": "10",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest09",
+          "task": "contest",
+          "expected": "31",
+          "answer": "31",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest10",
+          "task": "contest",
+          "expected": "4/9",
+          "answer": "",
+          "ok": false,
+          "error": "HTTP Error 500: Internal Server Error"
+        },
+        {
+          "id": "contest11",
+          "task": "contest",
+          "expected": "10",
+          "answer": "10",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest12",
+          "task": "contest",
+          "expected": "47",
+          "answer": "47",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest13",
+          "task": "contest",
+          "expected": "70",
+          "answer": "70",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest14",
+          "task": "contest",
+          "expected": "1",
+          "answer": "1",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest15",
+          "task": "contest",
+          "expected": "8",
+          "answer": "6",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest16",
+          "task": "contest",
+          "expected": "59",
+          "answer": "59",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest17",
+          "task": "contest",
+          "expected": "255",
+          "answer": "255",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest18",
+          "task": "contest",
+          "expected": "243",
+          "answer": "243",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest19",
+          "task": "contest",
+          "expected": "504",
+          "answer": "504",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest20",
+          "task": "contest",
+          "expected": "3/8",
+          "answer": "",
+          "ok": false,
+          "error": "HTTP Error 500: Internal Server Error"
+        },
+        {
+          "id": "contest21",
+          "task": "contest",
+          "expected": "28",
+          "answer": "28",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest22",
+          "task": "contest",
+          "expected": "6",
+          "answer": "6",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest23",
+          "task": "contest",
+          "expected": "729",
+          "answer": "729",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest24",
+          "task": "contest",
+          "expected": "11",
+          "answer": "11",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest25",
+          "task": "contest",
+          "expected": "17",
+          "answer": "17",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest26",
+          "task": "contest",
+          "expected": "1080",
+          "answer": "1080",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest27",
+          "task": "contest",
+          "expected": "8",
+          "answer": "8",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest28",
+          "task": "contest",
+          "expected": "1/17",
+          "answer": "",
+          "ok": false,
+          "error": "HTTP Error 500: Internal Server Error"
+        },
+        {
+          "id": "contest29",
+          "task": "contest",
+          "expected": "2",
+          "answer": "2",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest30",
+          "task": "contest",
+          "expected": "21",
+          "answer": "21",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest31",
+          "task": "contest",
+          "expected": "36",
+          "answer": "36",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest32",
+          "task": "contest",
+          "expected": "25",
+          "answer": "25",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest33",
+          "task": "contest",
+          "expected": "24",
+          "answer": "24",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest34",
+          "task": "contest",
+          "expected": "30",
+          "answer": "30",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest35",
+          "task": "contest",
+          "expected": "12",
+          "answer": "12",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest36",
+          "task": "contest",
+          "expected": "FF",
+          "answer": "FF",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest37",
+          "task": "contest",
+          "expected": "8",
+          "answer": "2",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest38",
+          "task": "contest",
+          "expected": "6",
+          "answer": "6",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest39",
+          "task": "contest",
+          "expected": "144",
+          "answer": "144",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest40",
+          "task": "contest",
+          "expected": "6",
+          "answer": "6",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest41",
+          "task": "contest",
+          "expected": "180",
+          "answer": "180",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest42",
+          "task": "contest",
+          "expected": "142",
+          "answer": "142",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest43",
+          "task": "contest",
+          "expected": "1/6",
+          "answer": "",
+          "ok": false,
+          "error": "HTTP Error 500: Internal Server Error"
+        },
+        {
+          "id": "contest44",
+          "task": "contest",
+          "expected": "15",
+          "answer": "31",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest45",
+          "task": "contest",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest46",
+          "task": "contest",
+          "expected": "48",
+          "answer": "48",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest47",
+          "task": "contest",
+          "expected": "17",
+          "answer": "23",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest48",
+          "task": "contest",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest49",
+          "task": "contest",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest50",
+          "task": "contest",
+          "expected": "8",
+          "answer": "8",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code01",
+          "task": "code",
+          "expected": "[1,2,3]",
+          "answer": "[1, 2, 3]",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code02",
+          "task": "code",
+          "expected": "12",
+          "answer": "12",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code03",
+          "task": "code",
+          "expected": "2.5",
+          "answer": "3.5",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "code04",
+          "task": "code",
+          "expected": "ababab",
+          "answer": "ababab",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code05",
+          "task": "code",
+          "expected": "C",
+          "answer": "C",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code06",
+          "task": "code",
+          "expected": "None",
+          "answer": "None",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code07",
+          "task": "code",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code08",
+          "task": "code",
+          "expected": "git reset --soft HEAD~1",
+          "answer": "git reset --soft HEAD~1",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code09",
+          "task": "code",
+          "expected": "a",
+          "answer": "a",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code10",
+          "task": "code",
+          "expected": "21",
+          "answer": "17",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "code11",
+          "task": "code",
+          "expected": "TypeError",
+          "answer": "TypeError",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code12",
+          "task": "code",
+          "expected": "['12','3']",
+          "answer": "['12', '3']",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code13",
+          "task": "code",
+          "expected": "[1,9,25]",
+          "answer": "[1, 9, 25]",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code14",
+          "task": "code",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code15",
+          "task": "code",
+          "expected": "['d','c','b','a']",
+          "answer": "['d', 'c', 'b', 'a']",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code16",
+          "task": "code",
+          "expected": "object",
+          "answer": "object",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code17",
+          "task": "code",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code18",
+          "task": "code",
+          "expected": "True",
+          "answer": "True",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code19",
+          "task": "code",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code20",
+          "task": "code",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code21",
+          "task": "code",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code22",
+          "task": "code",
+          "expected": "__exit__",
+          "answer": "__exit__",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code23",
+          "task": "code",
+          "expected": "[5,3,1]",
+          "answer": "[5, 3, 1]",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code24",
+          "task": "code",
+          "expected": "15",
+          "answer": "15",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code25",
+          "task": "code",
+          "expected": "0010",
+          "answer": "'0010'",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code26",
+          "task": "code",
+          "expected": "['7','89']",
+          "answer": "['7', '89']",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code27",
+          "task": "code",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code28",
+          "task": "code",
+          "expected": "255",
+          "answer": "255",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code29",
+          "task": "code",
+          "expected": "4",
+          "answer": "4",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code30",
+          "task": "code",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code31",
+          "task": "code",
+          "expected": "False",
+          "answer": "False",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code32",
+          "task": "code",
+          "expected": "[2,5,8]",
+          "answer": "[2, 5, 8]",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code33",
+          "task": "code",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code34",
+          "task": "code",
+          "expected": "LIMIT 10",
+          "answer": "LIMIT 10",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code35",
+          "task": "code",
+          "expected": "git log",
+          "answer": "git log",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code36",
+          "task": "code",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code37",
+          "task": "code",
+          "expected": "[2,4,6]",
+          "answer": "[2,4,6]",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code38",
+          "task": "code",
+          "expected": "0",
+          "answer": "0",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code39",
+          "task": "code",
+          "expected": "FROM",
+          "answer": "FROM",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code40",
+          "task": "code",
+          "expected": "then",
+          "answer": "then",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code41",
+          "task": "code",
+          "expected": "31",
+          "answer": "31",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code42",
+          "task": "code",
+          "expected": "C",
+          "answer": "C",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code43",
+          "task": "code",
+          "expected": "tail -n 20",
+          "answer": "tail -n 20 filename",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code44",
+          "task": "code",
+          "expected": "is",
+          "answer": "is",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code45",
+          "task": "code",
+          "expected": "2",
+          "answer": "2",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code46",
+          "task": "code",
+          "expected": "['a','b']",
+          "answer": "['a','b']",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code47",
+          "task": "code",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code48",
+          "task": "code",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code49",
+          "task": "code",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code50",
+          "task": "code",
+          "expected": "2",
+          "answer": "2",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text01",
+          "task": "agent_text",
+          "expected": "#submit",
+          "answer": "#submit",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text02",
+          "task": "agent_text",
+          "expected": "Block",
+          "answer": "Block",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text03",
+          "task": "agent_text",
+          "expected": "7K3",
+          "answer": "7K3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text04",
+          "task": "agent_text",
+          "expected": "7",
+          "answer": "7",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text05",
+          "task": "agent_text",
+          "expected": "下",
+          "answer": "右",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text06",
+          "task": "agent_text",
+          "expected": "waitForSelector",
+          "answer": "waitForSelector",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text07",
+          "task": "agent_text",
+          "expected": "fill",
+          "answer": "fill",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text08",
+          "task": "agent_text",
+          "expected": "scrollTo",
+          "answer": "scrollTo",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text09",
+          "task": "agent_text",
+          "expected": "5",
+          "answer": "5",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text10",
+          "task": "agent_text",
+          "expected": "Reject all",
+          "answer": "Reject all",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text11",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text12",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text13",
+          "task": "agent_text",
+          "expected": "#agree",
+          "answer": "#agree",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text14",
+          "task": "agent_text",
+          "expected": "#save",
+          "answer": "#save",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text15",
+          "task": "agent_text",
+          "expected": "textContent",
+          "answer": "textContent",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text16",
+          "task": "agent_text",
+          "expected": "waitForResponse",
+          "answer": "waitForResponse",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text17",
+          "task": "agent_text",
+          "expected": "selectOption",
+          "answer": "selectOption",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text18",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text19",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text20",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text21",
+          "task": "agent_text",
+          "expected": "preventDefault",
+          "answer": "preventDefault",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text22",
+          "task": "agent_text",
+          "expected": "screenshot",
+          "answer": "page.screenshot",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text23",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text24",
+          "task": "agent_text",
+          "expected": "150",
+          "answer": "150",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text25",
+          "task": "agent_text",
+          "expected": "Reject all",
+          "answer": "Reject all",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text26",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text27",
+          "task": "agent_text",
+          "expected": "getItem",
+          "answer": "localStorage.getItem",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text28",
+          "task": "agent_text",
+          "expected": "frameLocator",
+          "answer": "frameLocator",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text29",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text30",
+          "task": "agent_text",
+          "expected": "60",
+          "answer": "60",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text31",
+          "task": "agent_text",
+          "expected": "click",
+          "answer": "click",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text32",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text33",
+          "task": "agent_text",
+          "expected": "#submit",
+          "answer": "#submit",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text34",
+          "task": "agent_text",
+          "expected": "//button",
+          "answer": "//button",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text35",
+          "task": "agent_text",
+          "expected": "fill",
+          "answer": "fill",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text36",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text37",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text38",
+          "task": "agent_text",
+          "expected": "dragTo",
+          "answer": "dragTo",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text39",
+          "task": "agent_text",
+          "expected": "isVisible",
+          "answer": "isVisible",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text40",
+          "task": "agent_text",
+          "expected": "waitForLoadState",
+          "answer": "waitForLoadState",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text41",
+          "task": "agent_text",
+          "expected": "selectOption",
+          "answer": "selectOption",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text42",
+          "task": "agent_text",
+          "expected": "document.title",
+          "answer": "document.title",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text43",
+          "task": "agent_text",
+          "expected": "C",
+          "answer": "B",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text44",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text45",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text46",
+          "task": "agent_text",
+          "expected": "setInputFiles",
+          "answer": "setInputFiles",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text47",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text48",
+          "task": "agent_text",
+          "expected": "hover",
+          "answer": "hover",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text49",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text50",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr01",
+          "task": "agent_ocr",
+          "expected": "K7Q2",
+          "answer": "K7Q2",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr02",
+          "task": "agent_ocr",
+          "expected": "9F3M",
+          "answer": "",
+          "ok": false,
+          "error": "HTTP Error 500: Internal Server Error"
+        },
+        {
+          "id": "ocr03",
+          "task": "agent_ocr",
+          "expected": "Submit",
+          "answer": "Submit",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr04",
+          "task": "agent_ocr",
+          "expected": "登录",
+          "answer": "登录",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr05",
+          "task": "agent_ocr",
+          "expected": "Email",
+          "answer": "Email",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr06",
+          "task": "agent_ocr",
+          "expected": "49.99",
+          "answer": "49.99",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr07",
+          "task": "agent_ocr",
+          "expected": "Invalid password",
+          "answer": "Invalid password",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr08",
+          "task": "agent_ocr",
+          "expected": "Reject",
+          "answer": "Reject",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr09",
+          "task": "agent_ocr",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr10",
+          "task": "agent_ocr",
+          "expected": "右",
+          "answer": "右",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr11",
+          "task": "agent_ocr",
+          "expected": "120",
+          "answer": "120",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr12",
+          "task": "agent_ocr",
+          "expected": "2026",
+          "answer": "2026",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr13",
+          "task": "agent_ocr",
+          "expected": "b8Xw",
+          "answer": "b8XW",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr14",
+          "task": "agent_ocr",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr15",
+          "task": "agent_ocr",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr16",
+          "task": "agent_ocr",
+          "expected": "65",
+          "answer": "65",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr17",
+          "task": "agent_ocr",
+          "expected": "14:37",
+          "answer": "14:37",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr18",
+          "task": "agent_ocr",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr19",
+          "task": "agent_ocr",
+          "expected": "221B",
+          "answer": "221B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr20",
+          "task": "agent_ocr",
+          "expected": "1299",
+          "answer": "1200.00",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "ocr21",
+          "task": "agent_ocr",
+          "expected": "42",
+          "answer": "42",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr22",
+          "task": "agent_ocr",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr23",
+          "task": "agent_ocr",
+          "expected": "Home",
+          "answer": "Home",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr24",
+          "task": "agent_ocr",
+          "expected": "ERR_502",
+          "answer": "ERR_502",
+          "ok": true,
+          "error": ""
+        }
+      ]
+    },
+    "gptoss": {
+      "task_accuracy": {
+        "contest": 0.84,
+        "code": 1.0,
+        "agent_text": 0.96,
+        "agent_ocr": null
+      },
+      "by_task": {
+        "contest": {
+          "accuracy": 0.84,
+          "correct": 42,
+          "total": 50,
+          "errors": 0
+        },
+        "code": {
+          "accuracy": 1.0,
+          "correct": 50,
+          "total": 50,
+          "errors": 0
+        },
+        "agent_text": {
+          "accuracy": 0.96,
+          "correct": 48,
+          "total": 50,
+          "errors": 0
+        },
+        "agent_ocr": {
+          "accuracy": null,
+          "correct": 0,
+          "total": 0,
+          "errors": 0,
+          "skipped": true,
+          "reason": "capability vision=false"
+        }
+      },
+      "elapsed_s": 550.6,
+      "detail": [
+        {
+          "id": "contest01",
+          "task": "contest",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest02",
+          "task": "contest",
+          "expected": "10",
+          "answer": "10",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest03",
+          "task": "contest",
+          "expected": "55",
+          "answer": "55",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest04",
+          "task": "contest",
+          "expected": "8",
+          "answer": "The user asks: \"十进制数 2026 的二进制表示中有多少个数字 1？只输出数字。\" That is: \"In the binary representation of decimal number 2026, how many digits 1 are there? Just output the number.\" So we need to compute binary representation of 2026 and count ones.\n\nCompute 2026 in binary. Let's do: 2026 / 2 = 1013 remainder 0. 1013 / 2 = 506 r1. 506 / 2 = 253 r0. 253 / 2 = 126 r1. 126 / 2 = 63 r0. 63 / 2 = 31 r1. 31 / 2 = 15 r",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest05",
+          "task": "contest",
+          "expected": "12",
+          "answer": "12",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest06",
+          "task": "contest",
+          "expected": "3.5",
+          "answer": "3.5",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest07",
+          "task": "contest",
+          "expected": "15",
+          "answer": "15",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest08",
+          "task": "contest",
+          "expected": "10",
+          "answer": "We need to answer: In a sorted array of length 1024, using binary search, worst-case number of comparisons needed? Usually binary search compares the target with the middle element each iteration. For array of size n, worst-case comparisons is ceil(log2(n)). But sometimes it's floor(log2(n)) + 1? Let's analyze.\n\nBinary search algorithm: while low <= high: mid = (low+high)/2; compare key with a[mid",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest09",
+          "task": "contest",
+          "expected": "31",
+          "answer": "31",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest10",
+          "task": "contest",
+          "expected": "4/9",
+          "answer": "从 1 到 10 的整数中随机取两个不同的整数，等价于从 10 个数中任选 2 个，所有可能的组合数为  \n\n\\[\n\\binom{10}{2}=45.\n\\]\n\n要使两数之和为偶数，必须满足两数同为偶数或同为奇数。\n\n- **偶数个数**：\\(2,4,6,8,10\\) 共 5 个。  \n  任选 2 个偶数的组合数为 \\(\\binom{5}{2}=10\\)。\n\n- **奇数个数**：\\(1,3,5,7,9\\) 共 5 个。  \n  任选 2 个奇数的组合数为 \\(\\binom{5}{2}=10\\)。\n\n因此，和为偶数的有利组合数为  \n\n\\[\n10+10=20.\n\\]\n\n概率为  \n\n\\[\n\\frac{20}{45}=\\frac{4}{9}.\n\\]\n\n**答案：** \\(\\boxed{\\dfrac{4}{9}}\\)。",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest11",
+          "task": "contest",
+          "expected": "10",
+          "answer": "10",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest12",
+          "task": "contest",
+          "expected": "47",
+          "answer": "47",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest13",
+          "task": "contest",
+          "expected": "70",
+          "answer": "70",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest14",
+          "task": "contest",
+          "expected": "1",
+          "answer": "1",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest15",
+          "task": "contest",
+          "expected": "8",
+          "answer": "8",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest16",
+          "task": "contest",
+          "expected": "59",
+          "answer": "59",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest17",
+          "task": "contest",
+          "expected": "255",
+          "answer": "255",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest18",
+          "task": "contest",
+          "expected": "243",
+          "answer": "We need to count number of ways to place 5 distinct books into 3 distinct shelves, shelves can be empty. The books are distinct, shelves distinct. We need to count assignments of each book to a shelf. That's 3^5 = 243. But is there any ordering on each shelf? The problem says \"放入 3 个不同的书架\" (place into 3 different bookshelves). Usually, shelves are positions, but books on a shelf might have order? ",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest19",
+          "task": "contest",
+          "expected": "504",
+          "answer": "504",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest20",
+          "task": "contest",
+          "expected": "3/8",
+          "answer": "\\[\nP(\\text{exactly 2 heads in 4 tosses})=\\binom{4}{2}\\left(\\frac12\\right)^4\n=\\frac{6}{16}=\\frac{3}{8}.\n\\]\n\n最简分数为 \\(\\boxed{\\dfrac{3}{8}}\\).",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest21",
+          "task": "contest",
+          "expected": "28",
+          "answer": "28",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest22",
+          "task": "contest",
+          "expected": "6",
+          "answer": "6",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest23",
+          "task": "contest",
+          "expected": "729",
+          "answer": "729",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest24",
+          "task": "contest",
+          "expected": "11",
+          "answer": "We need to answer: In a sorted array of length 2048, binary search worst-case comparisons. For binary search, worst-case comparisons is ceil(log2(n))? Actually binary search compares the target with the middle element each iteration. For n elements, worst-case comparisons is floor(log2(n)) + 1? Let's analyze.\n\nBinary search algorithm: while low <= high: mid = (low+high)/2; compare key with a[mid];",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest25",
+          "task": "contest",
+          "expected": "17",
+          "answer": "17",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest26",
+          "task": "contest",
+          "expected": "1080",
+          "answer": "1080",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest27",
+          "task": "contest",
+          "expected": "8",
+          "answer": "8",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest28",
+          "task": "contest",
+          "expected": "1/17",
+          "answer": "从 52 张牌中抽两张，且两张都为红桃的概率可以用组合数来计算。\n\n- 红桃的数量：13 张  \n- 抽两张牌的总组合数：\\(\\displaystyle \\binom{52}{2}\\)  \n- 抽到两张红桃的组合数：\\(\\displaystyle \\binom{13}{2}\\)\n\n于是概率为  \n\n\\[\nP=\\frac{\\binom{13}{2}}{\\binom{52}{2}}\n   =\\frac{78}{1326}\n   =\\frac{13}{221}\n   =\\frac{1}{17}\n\\]\n\n**答案：** \\(\\displaystyle \\frac{1}{17}\\)",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest29",
+          "task": "contest",
+          "expected": "2",
+          "answer": "2",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest30",
+          "task": "contest",
+          "expected": "21",
+          "answer": "21",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest31",
+          "task": "contest",
+          "expected": "36",
+          "answer": "36",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest32",
+          "task": "contest",
+          "expected": "25",
+          "answer": "25",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest33",
+          "task": "contest",
+          "expected": "24",
+          "answer": "24",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest34",
+          "task": "contest",
+          "expected": "30",
+          "answer": "30",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest35",
+          "task": "contest",
+          "expected": "12",
+          "answer": "12",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest36",
+          "task": "contest",
+          "expected": "FF",
+          "answer": "FF",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest37",
+          "task": "contest",
+          "expected": "8",
+          "answer": "2",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest38",
+          "task": "contest",
+          "expected": "6",
+          "answer": "6",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest39",
+          "task": "contest",
+          "expected": "144",
+          "answer": "144",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest40",
+          "task": "contest",
+          "expected": "6",
+          "answer": "6",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest41",
+          "task": "contest",
+          "expected": "180",
+          "answer": "180",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest42",
+          "task": "contest",
+          "expected": "142",
+          "answer": "142",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest43",
+          "task": "contest",
+          "expected": "1/6",
+          "answer": "投掷两个公平六面骰子时，可能出现的总点数范围是 2~12。  \n要使两骰点数之和为 7，满足的组合有：\n\n| 骰子1 | 骰子2 |\n|------|------|\n| 1 | 6 |\n| 2 | 5 |\n| 3 | 4 |\n| 4 | 3 |\n| 5 | 2 |\n| 6 | 1 |\n\n共 6 种组合。  \n总的可能组合数为 \\(6 \\times 6 = 36\\)。\n\n因此，点数之和为 7 的概率为\n\n\\[\n\\frac{6}{36} = \\frac{1}{6}.\n\\]\n\n**答案：** \\(\\boxed{\\dfrac{1}{6}}\\)",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest44",
+          "task": "contest",
+          "expected": "15",
+          "answer": "15",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest45",
+          "task": "contest",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest46",
+          "task": "contest",
+          "expected": "48",
+          "answer": "48",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest47",
+          "task": "contest",
+          "expected": "17",
+          "answer": "17",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest48",
+          "task": "contest",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest49",
+          "task": "contest",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest50",
+          "task": "contest",
+          "expected": "8",
+          "answer": "8",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code01",
+          "task": "code",
+          "expected": "[1,2,3]",
+          "answer": "[1, 2, 3]",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code02",
+          "task": "code",
+          "expected": "12",
+          "answer": "12",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code03",
+          "task": "code",
+          "expected": "2.5",
+          "answer": "2.5",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code04",
+          "task": "code",
+          "expected": "ababab",
+          "answer": "ababab",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code05",
+          "task": "code",
+          "expected": "C",
+          "answer": "C",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code06",
+          "task": "code",
+          "expected": "None",
+          "answer": "None",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code07",
+          "task": "code",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code08",
+          "task": "code",
+          "expected": "git reset --soft HEAD~1",
+          "answer": "git reset --soft HEAD~1",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code09",
+          "task": "code",
+          "expected": "a",
+          "answer": "a",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code10",
+          "task": "code",
+          "expected": "21",
+          "answer": "21",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code11",
+          "task": "code",
+          "expected": "TypeError",
+          "answer": "TypeError",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code12",
+          "task": "code",
+          "expected": "['12','3']",
+          "answer": "['12', '3']",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code13",
+          "task": "code",
+          "expected": "[1,9,25]",
+          "answer": "[1, 9, 25]",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code14",
+          "task": "code",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code15",
+          "task": "code",
+          "expected": "['d','c','b','a']",
+          "answer": "['d', 'c', 'b', 'a']",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code16",
+          "task": "code",
+          "expected": "object",
+          "answer": "object",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code17",
+          "task": "code",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code18",
+          "task": "code",
+          "expected": "True",
+          "answer": "True",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code19",
+          "task": "code",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code20",
+          "task": "code",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code21",
+          "task": "code",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code22",
+          "task": "code",
+          "expected": "__exit__",
+          "answer": "__exit__",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code23",
+          "task": "code",
+          "expected": "[5,3,1]",
+          "answer": "[5, 3, 1]",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code24",
+          "task": "code",
+          "expected": "15",
+          "answer": "15",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code25",
+          "task": "code",
+          "expected": "0010",
+          "answer": "0010",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code26",
+          "task": "code",
+          "expected": "['7','89']",
+          "answer": "['7', '89']",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code27",
+          "task": "code",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code28",
+          "task": "code",
+          "expected": "255",
+          "answer": "255",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code29",
+          "task": "code",
+          "expected": "4",
+          "answer": "4",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code30",
+          "task": "code",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code31",
+          "task": "code",
+          "expected": "False",
+          "answer": "False",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code32",
+          "task": "code",
+          "expected": "[2,5,8]",
+          "answer": "[2, 5, 8]",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code33",
+          "task": "code",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code34",
+          "task": "code",
+          "expected": "LIMIT 10",
+          "answer": "LIMIT 10",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code35",
+          "task": "code",
+          "expected": "git log",
+          "answer": "git log",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code36",
+          "task": "code",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code37",
+          "task": "code",
+          "expected": "[2,4,6]",
+          "answer": "[2,4,6]",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code38",
+          "task": "code",
+          "expected": "0",
+          "answer": "0",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code39",
+          "task": "code",
+          "expected": "FROM",
+          "answer": "FROM",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code40",
+          "task": "code",
+          "expected": "then",
+          "answer": "then",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code41",
+          "task": "code",
+          "expected": "31",
+          "answer": "31",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code42",
+          "task": "code",
+          "expected": "C",
+          "answer": "C",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code43",
+          "task": "code",
+          "expected": "tail -n 20",
+          "answer": "tail -n 20 <filename>",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code44",
+          "task": "code",
+          "expected": "is",
+          "answer": "is",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code45",
+          "task": "code",
+          "expected": "2",
+          "answer": "2",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code46",
+          "task": "code",
+          "expected": "['a','b']",
+          "answer": "['a', 'b']",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code47",
+          "task": "code",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code48",
+          "task": "code",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code49",
+          "task": "code",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code50",
+          "task": "code",
+          "expected": "2",
+          "answer": "2",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text01",
+          "task": "agent_text",
+          "expected": "#submit",
+          "answer": "#submit",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text02",
+          "task": "agent_text",
+          "expected": "Block",
+          "answer": "Block",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text03",
+          "task": "agent_text",
+          "expected": "7K3",
+          "answer": "7K3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text04",
+          "task": "agent_text",
+          "expected": "7",
+          "answer": "7",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text05",
+          "task": "agent_text",
+          "expected": "下",
+          "answer": "下",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text06",
+          "task": "agent_text",
+          "expected": "waitForSelector",
+          "answer": "waitForSelector",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text07",
+          "task": "agent_text",
+          "expected": "fill",
+          "answer": "fill",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text08",
+          "task": "agent_text",
+          "expected": "scrollTo",
+          "answer": "scrollTo",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text09",
+          "task": "agent_text",
+          "expected": "5",
+          "answer": "5",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text10",
+          "task": "agent_text",
+          "expected": "Reject all",
+          "answer": "Reject all",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text11",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text12",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text13",
+          "task": "agent_text",
+          "expected": "#agree",
+          "answer": "#agree",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text14",
+          "task": "agent_text",
+          "expected": "#save",
+          "answer": "#save",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text15",
+          "task": "agent_text",
+          "expected": "textContent",
+          "answer": "textContent",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text16",
+          "task": "agent_text",
+          "expected": "waitForResponse",
+          "answer": "waitForResponse",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text17",
+          "task": "agent_text",
+          "expected": "selectOption",
+          "answer": "selectOption",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text18",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text19",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text20",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text21",
+          "task": "agent_text",
+          "expected": "preventDefault",
+          "answer": "preventDefault",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text22",
+          "task": "agent_text",
+          "expected": "screenshot",
+          "answer": "screenshot",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text23",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text24",
+          "task": "agent_text",
+          "expected": "150",
+          "answer": "150",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text25",
+          "task": "agent_text",
+          "expected": "Reject all",
+          "answer": "Reject all",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text26",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text27",
+          "task": "agent_text",
+          "expected": "getItem",
+          "answer": "getItem",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text28",
+          "task": "agent_text",
+          "expected": "frameLocator",
+          "answer": "frame",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text29",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text30",
+          "task": "agent_text",
+          "expected": "60",
+          "answer": "60",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text31",
+          "task": "agent_text",
+          "expected": "click",
+          "answer": "click",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text32",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text33",
+          "task": "agent_text",
+          "expected": "#submit",
+          "answer": "#submit",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text34",
+          "task": "agent_text",
+          "expected": "//button",
+          "answer": "```xpath\n//button\n```",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text35",
+          "task": "agent_text",
+          "expected": "fill",
+          "answer": "fill",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text36",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "B",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text37",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text38",
+          "task": "agent_text",
+          "expected": "dragTo",
+          "answer": "dragTo",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text39",
+          "task": "agent_text",
+          "expected": "isVisible",
+          "answer": "isVisible",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text40",
+          "task": "agent_text",
+          "expected": "waitForLoadState",
+          "answer": "waitForLoadState",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text41",
+          "task": "agent_text",
+          "expected": "selectOption",
+          "answer": "selectOption",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text42",
+          "task": "agent_text",
+          "expected": "document.title",
+          "answer": "document.title",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text43",
+          "task": "agent_text",
+          "expected": "C",
+          "answer": "C",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text44",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text45",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text46",
+          "task": "agent_text",
+          "expected": "setInputFiles",
+          "answer": "setInputFiles",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text47",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text48",
+          "task": "agent_text",
+          "expected": "hover",
+          "answer": "hover",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text49",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text50",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        }
+      ]
+    },
+    "mid": {
+      "task_accuracy": {
+        "contest": 0.66,
+        "code": 0.92,
+        "agent_text": 0.68,
+        "agent_ocr": null
+      },
+      "by_task": {
+        "contest": {
+          "accuracy": 0.66,
+          "correct": 33,
+          "total": 50,
+          "errors": 0
+        },
+        "code": {
+          "accuracy": 0.92,
+          "correct": 46,
+          "total": 50,
+          "errors": 0
+        },
+        "agent_text": {
+          "accuracy": 0.68,
+          "correct": 34,
+          "total": 50,
+          "errors": 0
+        },
+        "agent_ocr": {
+          "accuracy": null,
+          "correct": 0,
+          "total": 0,
+          "errors": 0,
+          "skipped": true,
+          "reason": "capability vision=false"
+        }
+      },
+      "elapsed_s": 32.9,
+      "detail": [
+        {
+          "id": "contest01",
+          "task": "contest",
+          "expected": "3",
+          "answer": "5",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest02",
+          "task": "contest",
+          "expected": "10",
+          "answer": "10",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest03",
+          "task": "contest",
+          "expected": "55",
+          "answer": "55",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest04",
+          "task": "contest",
+          "expected": "8",
+          "answer": "11111101010",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest05",
+          "task": "contest",
+          "expected": "12",
+          "answer": "3^13 mod 17 = 12",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest06",
+          "task": "contest",
+          "expected": "3.5",
+          "answer": "4.5",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest07",
+          "task": "contest",
+          "expected": "15",
+          "answer": "15",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest08",
+          "task": "contest",
+          "expected": "10",
+          "answer": "10",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest09",
+          "task": "contest",
+          "expected": "31",
+          "answer": "31",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest10",
+          "task": "contest",
+          "expected": "4/9",
+          "answer": "我们从 1 到 10 中随机取两个**不同的整数**，求它们的**和为偶数**的概率。\n\n---\n\n### 第一步：总共有多少种不同的取法？\n\n从 10 个数中选 2 个不同的数，不考虑顺序，所以是组合数：\n\n$$\n\\binom{10}{2} = \\frac{10 \\times 9}{2} = 45\n$$\n\n---\n\n### 第二步：和为偶数的条件\n\n两个数的和为偶数，当且仅当这两个数**同为偶数**或**同为奇数**。\n\n我们来统计一下 1 到 10 中的奇数和偶数：\n\n- 奇数：1, 3, 5, 7, 9 → 共 5 个\n- 偶数：2, 4, 6, 8, 10 → 共 5 个\n\n---\n\n### 第三步：计算和为偶数的组合数\n\n- 从 5 个奇数中选 2 个：$\\binom{5}{2} = 10$\n- 从 5 个偶数中选 2 个：$\\binom{5}{2} = 10$\n\n所以和为偶数的",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest11",
+          "task": "contest",
+          "expected": "10",
+          "answer": "8",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest12",
+          "task": "contest",
+          "expected": "47",
+          "answer": "47",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest13",
+          "task": "contest",
+          "expected": "70",
+          "answer": "70",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest14",
+          "task": "contest",
+          "expected": "1",
+          "answer": "1",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest15",
+          "task": "contest",
+          "expected": "8",
+          "answer": "3",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest16",
+          "task": "contest",
+          "expected": "59",
+          "answer": "59",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest17",
+          "task": "contest",
+          "expected": "255",
+          "answer": "255",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest18",
+          "task": "contest",
+          "expected": "243",
+          "answer": "3^5 = 243",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest19",
+          "task": "contest",
+          "expected": "504",
+          "answer": "504",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest20",
+          "task": "contest",
+          "expected": "3/8",
+          "answer": "我们来计算投掷一枚**公平硬币 4 次**，**恰好出现 2 次正面**的概率。\n\n---\n\n### 步骤 1：总可能情况数\n\n每次投掷硬币有两种结果（正面或反面），共投 4 次，所以总共有：\n\n$$\n2^4 = 16\n$$\n\n种可能的结果。\n\n---\n\n### 步骤 2：计算恰好出现 2 次正面的情况数\n\n这是一个**二项分布**问题，可以用组合数来计算。\n\n从 4 次中选出 2 次是正面，其余 2 次是反面，所以有：\n\n$$\n\\binom{4}{2} = 6\n$$\n\n种这样的情况。\n\n---\n\n### 步骤 3：计算概率\n\n概率 = 有利情况数 ÷ 总情况数\n\n$$\n\\frac{6}{16} = \\frac{3}{8}\n$$\n\n---\n\n### ✅ 最终答案：\n\n$$\n\\boxed{\\frac{3}{8}}\n$$",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest21",
+          "task": "contest",
+          "expected": "28",
+          "answer": "28",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest22",
+          "task": "contest",
+          "expected": "6",
+          "answer": "5",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest23",
+          "task": "contest",
+          "expected": "729",
+          "answer": "729",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest24",
+          "task": "contest",
+          "expected": "11",
+          "answer": "11",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest25",
+          "task": "contest",
+          "expected": "17",
+          "answer": "33",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest26",
+          "task": "contest",
+          "expected": "1080",
+          "answer": "1080",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest27",
+          "task": "contest",
+          "expected": "8",
+          "answer": "16",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest28",
+          "task": "contest",
+          "expected": "1/17",
+          "answer": "我们来计算从一副 52 张的扑克牌中抽 2 张，**两张都是红桃**的概率。\n\n---\n\n### 第一步：总的情况数\n\n从 52 张牌中抽 2 张，不考虑顺序，所以总的组合数是：\n\n$$\n\\binom{52}{2} = \\frac{52 \\times 51}{2} = 1326\n$$\n\n---\n\n### 第二步：有利的情况数（两张都是红桃）\n\n一副扑克牌中有 **13 张红桃**（红桃 A 到红桃 K）。\n\n从这 13 张红桃中抽 2 张，组合数是：\n\n$$\n\\binom{13}{2} = \\frac{13 \\times 12}{2} = 78\n$$\n\n---\n\n### 第三步：计算概率\n\n所以，两张都是红桃的概率是：\n\n$$\n\\frac{78}{1326}\n$$\n\n我们可以约分这个分数。\n\n先找 78 和 1326 的最大公约数（GCD）。\n\n- 78 = 2 × 3 × 13  \n- ",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest29",
+          "task": "contest",
+          "expected": "2",
+          "answer": "2",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest30",
+          "task": "contest",
+          "expected": "21",
+          "answer": "21",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest31",
+          "task": "contest",
+          "expected": "36",
+          "answer": "36",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest32",
+          "task": "contest",
+          "expected": "25",
+          "answer": "25",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest33",
+          "task": "contest",
+          "expected": "24",
+          "answer": "24",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest34",
+          "task": "contest",
+          "expected": "30",
+          "answer": "30",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest35",
+          "task": "contest",
+          "expected": "12",
+          "answer": "0",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest36",
+          "task": "contest",
+          "expected": "FF",
+          "answer": "FF",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest37",
+          "task": "contest",
+          "expected": "8",
+          "answer": "8",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest38",
+          "task": "contest",
+          "expected": "6",
+          "answer": "63",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest39",
+          "task": "contest",
+          "expected": "144",
+          "answer": "144",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest40",
+          "task": "contest",
+          "expected": "6",
+          "answer": "12",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest41",
+          "task": "contest",
+          "expected": "180",
+          "answer": "180",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest42",
+          "task": "contest",
+          "expected": "142",
+          "answer": "142",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest43",
+          "task": "contest",
+          "expected": "1/6",
+          "answer": "我们来计算**投掷两个公平六面骰子，点数之和为 7 的概率**。\n\n---\n\n### 第一步：总可能情况数\n\n每个骰子有 6 个面，所以两个骰子的总组合数是：\n\n$$\n6 \\times 6 = 36\n$$\n\n---\n\n### 第二步：找出点数之和为 7 的组合\n\n我们列出所有两个骰子点数之和为 7 的组合：\n\n- (1, 6)\n- (2, 5)\n- (3, 4)\n- (4, 3)\n- (5, 2)\n- (6, 1)\n\n共有 **6 种** 满足条件的组合。\n\n---\n\n### 第三步：计算概率\n\n概率 = 满足条件的组合数 ÷ 总组合数\n\n$$\n\\text{概率} = \\frac{6}{36} = \\frac{1}{6}\n$$\n\n---\n\n### ✅ 最终答案：\n\n$$\n\\boxed{\\frac{1}{6}}\n$$",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest44",
+          "task": "contest",
+          "expected": "15",
+          "answer": "15",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest45",
+          "task": "contest",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest46",
+          "task": "contest",
+          "expected": "48",
+          "answer": "8 \\times 2 = 16 \\times 2 = 48",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest47",
+          "task": "contest",
+          "expected": "17",
+          "answer": "23",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest48",
+          "task": "contest",
+          "expected": "3",
+          "answer": "4",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest49",
+          "task": "contest",
+          "expected": "A",
+          "answer": "A. 一定是",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest50",
+          "task": "contest",
+          "expected": "8",
+          "answer": "8",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code01",
+          "task": "code",
+          "expected": "[1,2,3]",
+          "answer": "[1, 2, 3]",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code02",
+          "task": "code",
+          "expected": "12",
+          "answer": "12",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code03",
+          "task": "code",
+          "expected": "2.5",
+          "answer": "2.5",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code04",
+          "task": "code",
+          "expected": "ababab",
+          "answer": "ababab",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code05",
+          "task": "code",
+          "expected": "C",
+          "answer": "C",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code06",
+          "task": "code",
+          "expected": "None",
+          "answer": "None",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code07",
+          "task": "code",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code08",
+          "task": "code",
+          "expected": "git reset --soft HEAD~1",
+          "answer": "git reset --soft HEAD~1",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code09",
+          "task": "code",
+          "expected": "a",
+          "answer": "a",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code10",
+          "task": "code",
+          "expected": "21",
+          "answer": "5.0",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "code11",
+          "task": "code",
+          "expected": "TypeError",
+          "answer": "TypeError",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code12",
+          "task": "code",
+          "expected": "['12','3']",
+          "answer": "['12', '3']",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code13",
+          "task": "code",
+          "expected": "[1,9,25]",
+          "answer": "[1, 9]",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "code14",
+          "task": "code",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code15",
+          "task": "code",
+          "expected": "['d','c','b','a']",
+          "answer": "['d', 'c', 'b', 'a']",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code16",
+          "task": "code",
+          "expected": "object",
+          "answer": "object",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code17",
+          "task": "code",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code18",
+          "task": "code",
+          "expected": "True",
+          "answer": "True",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code19",
+          "task": "code",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code20",
+          "task": "code",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code21",
+          "task": "code",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code22",
+          "task": "code",
+          "expected": "__exit__",
+          "answer": "__exit__",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code23",
+          "task": "code",
+          "expected": "[5,3,1]",
+          "answer": "[5, 3, 1]",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code24",
+          "task": "code",
+          "expected": "15",
+          "answer": "15",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code25",
+          "task": "code",
+          "expected": "0010",
+          "answer": "\"0010\"",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code26",
+          "task": "code",
+          "expected": "['7','89']",
+          "answer": "['7', '89']",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code27",
+          "task": "code",
+          "expected": "3",
+          "answer": "5",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "code28",
+          "task": "code",
+          "expected": "255",
+          "answer": "255",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code29",
+          "task": "code",
+          "expected": "4",
+          "answer": "4",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code30",
+          "task": "code",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code31",
+          "task": "code",
+          "expected": "False",
+          "answer": "False",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code32",
+          "task": "code",
+          "expected": "[2,5,8]",
+          "answer": "[2, 5, 8]",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code33",
+          "task": "code",
+          "expected": "3",
+          "answer": "4",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "code34",
+          "task": "code",
+          "expected": "LIMIT 10",
+          "answer": "LIMIT 10",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code35",
+          "task": "code",
+          "expected": "git log",
+          "answer": "git log",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code36",
+          "task": "code",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code37",
+          "task": "code",
+          "expected": "[2,4,6]",
+          "answer": "[2,4,6]",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code38",
+          "task": "code",
+          "expected": "0",
+          "answer": "0",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code39",
+          "task": "code",
+          "expected": "FROM",
+          "answer": "FROM",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code40",
+          "task": "code",
+          "expected": "then",
+          "answer": "then",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code41",
+          "task": "code",
+          "expected": "31",
+          "answer": "31",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code42",
+          "task": "code",
+          "expected": "C",
+          "answer": "C",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code43",
+          "task": "code",
+          "expected": "tail -n 20",
+          "answer": "tail -n 20",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code44",
+          "task": "code",
+          "expected": "is",
+          "answer": "is",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code45",
+          "task": "code",
+          "expected": "2",
+          "answer": "2",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code46",
+          "task": "code",
+          "expected": "['a','b']",
+          "answer": "['a', 'b']",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code47",
+          "task": "code",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code48",
+          "task": "code",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code49",
+          "task": "code",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code50",
+          "task": "code",
+          "expected": "2",
+          "answer": "2",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text01",
+          "task": "agent_text",
+          "expected": "#submit",
+          "answer": "#submit",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text02",
+          "task": "agent_text",
+          "expected": "Block",
+          "answer": "Block",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text03",
+          "task": "agent_text",
+          "expected": "7K3",
+          "answer": "7K3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text04",
+          "task": "agent_text",
+          "expected": "7",
+          "answer": "1",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text05",
+          "task": "agent_text",
+          "expected": "下",
+          "answer": "右",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text06",
+          "task": "agent_text",
+          "expected": "waitForSelector",
+          "answer": "waitForSelector",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text07",
+          "task": "agent_text",
+          "expected": "fill",
+          "answer": "type",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text08",
+          "task": "agent_text",
+          "expected": "scrollTo",
+          "answer": "scrollToBottom",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text09",
+          "task": "agent_text",
+          "expected": "5",
+          "answer": "6",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text10",
+          "task": "agent_text",
+          "expected": "Reject all",
+          "answer": "Reject all",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text11",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text12",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text13",
+          "task": "agent_text",
+          "expected": "#agree",
+          "answer": "#agree",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text14",
+          "task": "agent_text",
+          "expected": "#save",
+          "answer": "#save",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text15",
+          "task": "agent_text",
+          "expected": "textContent",
+          "answer": "textContent",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text16",
+          "task": "agent_text",
+          "expected": "waitForResponse",
+          "answer": "route.wait_for()",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text17",
+          "task": "agent_text",
+          "expected": "selectOption",
+          "answer": "select()",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text18",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text19",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "C. 无法确定",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text20",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text21",
+          "task": "agent_text",
+          "expected": "preventDefault",
+          "answer": "preventDefault",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text22",
+          "task": "agent_text",
+          "expected": "screenshot",
+          "answer": "screenshot",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text23",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text24",
+          "task": "agent_text",
+          "expected": "150",
+          "answer": "150",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text25",
+          "task": "agent_text",
+          "expected": "Reject all",
+          "answer": "Reject all",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text26",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text27",
+          "task": "agent_text",
+          "expected": "getItem",
+          "answer": "getItem",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text28",
+          "task": "agent_text",
+          "expected": "frameLocator",
+          "answer": "frame元素对象",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text29",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text30",
+          "task": "agent_text",
+          "expected": "60",
+          "answer": "60",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text31",
+          "task": "agent_text",
+          "expected": "click",
+          "answer": "click()",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text32",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text33",
+          "task": "agent_text",
+          "expected": "#submit",
+          "answer": "#submit",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text34",
+          "task": "agent_text",
+          "expected": "//button",
+          "answer": "//button",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text35",
+          "task": "agent_text",
+          "expected": "fill",
+          "answer": "type",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text36",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "B. 不会穿透",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text37",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text38",
+          "task": "agent_text",
+          "expected": "dragTo",
+          "answer": "drag_to",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text39",
+          "task": "agent_text",
+          "expected": "isVisible",
+          "answer": "isVisible()",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text40",
+          "task": "agent_text",
+          "expected": "waitForLoadState",
+          "answer": "page.wait_for_load_state()",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text41",
+          "task": "agent_text",
+          "expected": "selectOption",
+          "answer": "select()",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text42",
+          "task": "agent_text",
+          "expected": "document.title",
+          "answer": "document.title",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text43",
+          "task": "agent_text",
+          "expected": "C",
+          "answer": "B",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text44",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text45",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text46",
+          "task": "agent_text",
+          "expected": "setInputFiles",
+          "answer": "set_input_files",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text47",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text48",
+          "task": "agent_text",
+          "expected": "hover",
+          "answer": "hover()",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text49",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text50",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        }
+      ]
+    },
+    "light": {
+      "task_accuracy": {
+        "contest": 0.72,
+        "code": 0.84,
+        "agent_text": 0.76,
+        "agent_ocr": null
+      },
+      "by_task": {
+        "contest": {
+          "accuracy": 0.72,
+          "correct": 36,
+          "total": 50,
+          "errors": 0
+        },
+        "code": {
+          "accuracy": 0.84,
+          "correct": 42,
+          "total": 50,
+          "errors": 0
+        },
+        "agent_text": {
+          "accuracy": 0.76,
+          "correct": 38,
+          "total": 50,
+          "errors": 0
+        },
+        "agent_ocr": {
+          "accuracy": null,
+          "correct": 0,
+          "total": 0,
+          "errors": 0,
+          "skipped": true,
+          "reason": "capability vision=false"
+        }
+      },
+      "elapsed_s": 119.1,
+      "detail": [
+        {
+          "id": "contest01",
+          "task": "contest",
+          "expected": "3",
+          "answer": "我们要求的是 $ 1 + 2 + 3 + \\cdots + 100 $ 的和除以 7 的余数。\n\n首先，计算这个和：\n\n$$\n1 + 2 + 3 + \\cdots + 100 = \\frac{100 \\times 101}{2} = 5050\n$$\n\n接下来，计算 5050 除以 7 的余数：\n\n$$\n5050 \\div 7 = 721 \\text{ 余 } 3\n$$\n\n所以，余数是 **3**。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest02",
+          "task": "contest",
+          "expected": "10",
+          "answer": "10",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest03",
+          "task": "contest",
+          "expected": "55",
+          "answer": "斐波那契数列前几项为：\n\nF(1) = 1  \nF(2) = 1  \nF(3) = F(2) + F(1) = 1 + 1 = 2  \nF(4) = F(3) + F(2) = 2 + 1 = 3  \nF(5) = F(4) + F(3) = 3 + 2 = 5  \nF(6) = F(5) + F(4) = 5 + 3 = 8  \nF(7) = F(6) + F(5) = 8 + 5 = 13  \nF(8) = F(7) + F(6) = 13 + 8 = 21  \nF(9) = F(8) + F(7) = 21 + 13 = 34  \nF(10) = F(9) + F(8) = 34 + 21 = 55  \n\n答案是：**55**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest04",
+          "task": "contest",
+          "expected": "8",
+          "answer": "将十进制数 2026 转换为二进制：\n\n2026 ÷ 2 = 1013 余 0  \n1013 ÷ 2 = 506 余 1  \n506 ÷ 2 = 253 余 0  \n253 ÷ 2 = 126 余 1  \n126 ÷ 2 = 63 余 0  \n63 ÷ 2 = 31 余 1  \n31 ÷ 2 = 15 余 1  \n15 ÷ 2 = 7 余 1  \n7 ÷ 2 = 3 余 1  \n3 ÷ 2 = 1 余 1  \n1 ÷ 2 = 0 余 1  \n\n二进制表示为：**11111101010**\n\n其中包含 **7** 个数字 1。\n\n答案：7",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest05",
+          "task": "contest",
+          "expected": "12",
+          "answer": "我们计算 $ 3^{13} \\mod 17 $。\n\n我们可以使用快速幂取模的方法：\n\n$$\n3^1 \\mod 17 = 3 \\\\\n3^2 \\mod 17 = 9 \\\\\n3^4 = (3^2)^2 = 9^2 = 81 \\mod 17 = 13 \\\\\n3^8 = (3^4)^2 = 13^2 = 169 \\mod 17 = 16 \\\\\n3^{13} = 3^8 \\cdot 3^4 \\cdot 3^1 = 16 \\cdot 13 \\cdot 3 \\mod 17\n$$\n\n计算：\n\n$$\n16 \\cdot 13 = 208 \\mod 17 = 208 - 12 \\cdot 17 = 208 - 204 = 4 \\\\\n4 \\cdot 3 = 12 \\mod 17 = 12\n$$\n\n所以，$ 3^{13} \\mod 17 = 12 $。\n\n答案是：**12**。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest06",
+          "task": "contest",
+          "expected": "3.5",
+          "answer": "数组 [3,1,4,1,5,9,2,6] 排序后为 [1,1,2,3,4,5,6,9]。\n\n因为有 8 个元素（偶数个），中位数是第 4 和第 5 个数的平均值：\n\n第 4 个数是 3，第 5 个数是 4。\n\n中位数 = (3 + 4) / 2 = 3.5\n\n只输出数字：**3.5**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest07",
+          "task": "contest",
+          "expected": "15",
+          "answer": "完全图 $ K_6 $ 有 $ \\binom{6}{2} = 15 $ 条边。  \n答案是：15。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest08",
+          "task": "contest",
+          "expected": "10",
+          "answer": "在长度为 1024 的有序数组中使用二分查找，最坏情况下需要比较的次数是：\n\n**10**\n\n这是因为在二分查找中，最坏情况下需要进行的比较次数等于数组长度的二进制位数减一。1024 的二进制是 10000000000，共 10 位，所以最坏情况下需要比较 10 次。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest09",
+          "task": "contest",
+          "expected": "31",
+          "answer": "我们已知递推式为：\n\n$$\na(0) = 0, \\quad a(n) = 2a(n-1) + 1\n$$\n\n我们来计算 $ a(5) $：\n\n- $ a(0) = 0 $\n- $ a(1) = 2a(0) + 1 = 2 \\cdot 0 + 1 = 1 $\n- $ a(2) = 2a(1) + 1 = 2 \\cdot 1 + 1 = 3 $\n- $ a(3) = 2a(2) + 1 = 2 \\cdot 3 + 1 = 7 $\n- $ a(4) = 2a(3) + 1 = 2 \\cdot 7 + 1 = 15 $\n- $ a(5) = 2a(4) + 1 = 2 \\cdot 15 + 1 = 31 $\n\n所以，$ a(5) = \\boxed{31} $。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest10",
+          "task": "contest",
+          "expected": "4/9",
+          "answer": "我们要求的是：从 1 到 10 中随机取两个不同的整数，**和为偶数**的概率。\n\n---\n\n### 第一步：总的情况数\n\n从 1 到 10 中选两个不同的整数，不考虑顺序，所以是组合数：\n\n$$\n\\binom{10}{2} = 45\n$$\n\n---\n\n### 第二步：和为偶数的条件\n\n两个数的和为偶数，当且仅当这两个数的**奇偶性相同**，即：\n\n- 两个都是**奇数**\n- 或者两个都是**偶数**\n\n所以我们需要计算这两种情况的组合数，然后相加。\n\n---\n\n### 第三步：奇数和偶数的个数\n\n从 1 到 10 中：\n\n- 奇数有：1, 3, 5, 7, 9 → 共 5 个\n- 偶数有：2, 4, 6, 8, 10 → 共 5 个\n\n---\n\n### 第四步：两个奇数的组合数\n\n从 5 个奇数中选 2 个：\n\n$$\n\\binom{5}{2} = 10\n$$\n\n---\n\n### 第五步",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest11",
+          "task": "contest",
+          "expected": "10",
+          "answer": "我们来对数组 [5, 4, 3, 2, 1] 进行冒泡排序（升序），并统计相邻交换的次数。\n\n### 初始数组：[5, 4, 3, 2, 1]\n\n**第一轮：**\n- 比较 5 和 4，交换 → [4, 5, 3, 2, 1]（1次）\n- 比较 5 和 3，交换 → [4, 3, 5, 2, 1]（2次）\n- 比较 5 和 2，交换 → [4, 3, 2, 5, 1]（3次）\n- 比较 5 和 1，交换 → [4, 3, 2, 1, 5]（4次）\n\n**第二轮：**\n- 比较 4 和 3，交换 → [3, 4, 2, 1, 5]（5次）\n- 比较 4 和 2，交换 → [3, 2, 4, 1, 5]（6次）\n- 比较 4 和 1，交换 → [3, 2, 1, 4, 5]（7次）\n\n**第三轮：**\n- 比较 3 和 2，交换 → [2, 3, 1, 4, 5]（8次）\n- 比较 3 和 1",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest12",
+          "task": "contest",
+          "expected": "47",
+          "answer": "我们计算1到100中能被3或5整除的整数个数。\n\n- 能被3整除的数有：$\\left\\lfloor \\frac{100}{3} \\right\\rfloor = 33$ 个\n- 能被5整除的数有：$\\left\\lfloor \\frac{100}{5} \\right\\rfloor = 20$ 个\n- 能被15整除的数（即同时能被3和5整除的数）有：$\\left\\lfloor \\frac{100}{15} \\right\\rfloor = 6$ 个\n\n根据容斥原理，能被3或5整除的数有：\n\n$$\n33 + 20 - 6 = 47\n$$\n\n答案是：**47**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest13",
+          "task": "contest",
+          "expected": "70",
+          "answer": "从 8 个不同元素中选 4 个的选法数是组合数 $ C(8, 4) $，计算如下：\n\n$$\nC(8, 4) = \\frac{8!}{4!(8-4)!} = \\frac{8 \\times 7 \\times 6 \\times 5}{4 \\times 3 \\times 2 \\times 1} = 70\n$$\n\n答案是：**70**。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest14",
+          "task": "contest",
+          "expected": "1",
+          "answer": "1024的二进制表示是 $10000000000$，其中数字1的个数是1。  \n答案：1",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest15",
+          "task": "contest",
+          "expected": "8",
+          "answer": "我们计算 $ 7^9 \\mod 13 $。\n\n我们可以使用模运算的性质来简化计算。\n\n首先，注意到：\n\n$$\n7^2 = 49 \\equiv 10 \\mod 13\n$$\n\n$$\n7^4 = (7^2)^2 \\equiv 10^2 = 100 \\equiv 9 \\mod 13\n$$\n\n$$\n7^8 = (7^4)^2 \\equiv 9^2 = 81 \\equiv 3 \\mod 13\n$$\n\n$$\n7^9 = 7^8 \\cdot 7 \\equiv 3 \\cdot 7 = 21 \\equiv 8 \\mod 13\n$$\n\n所以，答案是：\n\n**8**",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest16",
+          "task": "contest",
+          "expected": "59",
+          "answer": "等差数列的第 $ n $ 项公式为：\n\n$$\na_n = a_1 + (n - 1)d\n$$\n\n其中：\n- $ a_1 = 2 $（首项）\n- $ d = 3 $（公差）\n- $ n = 20 $（求第 20 项）\n\n代入公式：\n\n$$\na_{20} = 2 + (20 - 1) \\times 3 = 2 + 19 \\times 3 = 2 + 57 = 59\n$$\n\n答案是：**59**。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest17",
+          "task": "contest",
+          "expected": "255",
+          "answer": "等比数列的前 $ n $ 项和公式为：\n\n$$\nS_n = a \\frac{r^n - 1}{r - 1}\n$$\n\n其中：\n- $ a = 1 $（首项）\n- $ r = 2 $（公比）\n- $ n = 8 $（项数）\n\n代入公式：\n\n$$\nS_8 = 1 \\cdot \\frac{2^8 - 1}{2 - 1} = \\frac{256 - 1}{1} = 255\n$$\n\n答案是：**255**。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest18",
+          "task": "contest",
+          "expected": "243",
+          "answer": "将5本不同的书放入3个不同的书架（允许空架），每本书有3种选择（放在书架1、书架2或书架3），因此总共有：\n\n$$\n3^5 = 243\n$$\n\n**答案：243**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest19",
+          "task": "contest",
+          "expected": "504",
+          "answer": "从1到9中不重复地选3个数字组成三位数，共有：\n\n$$\nP(9, 3) = 9 \\times 8 \\times 7 = 504\n$$\n\n只输出数字：**504**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest20",
+          "task": "contest",
+          "expected": "3/8",
+          "answer": "我们要计算的是：**投掷一枚公平硬币 4 次，恰好出现 2 次正面**的概率。\n\n---\n\n### 步骤 1：确定总的可能结果数\n\n每次投掷硬币有两种结果：正面（H）或反面（T）。\n\n投掷 4 次，总共有：\n\n$$\n2^4 = 16\n$$\n\n种可能的结果。\n\n---\n\n### 步骤 2：确定恰好出现 2 次正面的结果数\n\n这是一个**二项分布**问题，可以用组合数来计算。\n\n我们从 4 次中选择 2 次出现正面，其余 2 次是反面：\n\n$$\n\\binom{4}{2} = \\frac{4!}{2! \\cdot 2!} = \\frac{24}{4} = 6\n$$\n\n所以，恰好出现 2 次正面的事件有 6 种可能。\n\n---\n\n### 步骤 3：计算概率\n\n概率 = 有利结果数 / 总结果数：\n\n$$\nP = \\frac{6}{16} = \\frac{3}{8}\n$$\n\n---\n\n### 最终答",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest21",
+          "task": "contest",
+          "expected": "28",
+          "answer": "28",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest22",
+          "task": "contest",
+          "expected": "6",
+          "answer": "我们对数组 [6, 2, 7, 1, 5] 进行升序冒泡排序，统计相邻交换的次数。\n\n初始数组：[6, 2, 7, 1, 5]\n\n**第一轮：**\n- 比较 6 和 2，交换 → 交换次数 = 1 → [2, 6, 7, 1, 5]\n- 比较 6 和 7，不交换 → 交换次数 = 1\n- 比较 7 和 1，交换 → 交换次数 = 2 → [2, 6, 1, 7, 5]\n- 比较 7 和 5，交换 → 交换次数 = 3 → [2, 6, 1, 5, 7]\n\n**第二轮：**\n- 比较 2 和 6，不交换 → 交换次数 = 3\n- 比较 6 和 1，交换 → 交换次数 = 4 → [2, 1, 6, 5, 7]\n- 比较 6 和 5，交换 → 交换次数 = 5 → [2, 1, 5, 6, 7]\n\n**第三轮：**\n- 比较 2 和 1，交换 → 交换次数 = 6 → [1, 2, 5, 6,",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest23",
+          "task": "contest",
+          "expected": "729",
+          "answer": "我们有递推式：\n\n- $ a(0) = 1 $\n- $ a(n) = 3a(n-1) $\n\n这是一个等比数列，公比为 3。\n\n所以：\n\n$$\na(n) = 3^n \\cdot a(0) = 3^n \\cdot 1 = 3^n\n$$\n\n因此：\n\n$$\na(6) = 3^6 = 729\n$$\n\n答案是：**729**。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest24",
+          "task": "contest",
+          "expected": "11",
+          "answer": "在长度为 2048 的有序数组中进行二分查找，最坏情况下需要比较的次数可以通过计算二分查找的深度来确定。\n\n二分查找的最坏情况下的比较次数等于数组长度的二进制位数减 1。\n\n2048 的二进制是 $2^{11}$，所以它的二进制位数是 11 位。\n\n因此，最坏情况下需要比较的次数是：\n\n$$\n11 - 1 = 10\n$$\n\n所以答案是：**10**。",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest25",
+          "task": "contest",
+          "expected": "17",
+          "answer": "我们要求的是1到200中能被6整除但不能被12整除的数的个数。\n\n### 步骤1：找出能被6整除的数\n能被6整除的数是：6, 12, 18, 24, ..., 198\n\n这是一个等差数列，首项为6，公差为6，末项为198。\n\n项数为：  \n$$\n\\frac{198 - 6}{6} + 1 = \\frac{192}{6} + 1 = 32 + 1 = 33\n$$\n\n所以能被6整除的数有33个。\n\n### 步骤2：找出能被12整除的数\n能被12整除的数是：12, 24, 36, ..., 192\n\n这也是一个等差数列，首项为12，公差为12，末项为192。\n\n项数为：  \n$$\n\\frac{192 - 12}{12} + 1 = \\frac{180}{12} + 1 = 15 + 1 = 16\n$$\n\n所以能被12整除的数有16个。\n\n### 步骤3：求能被6整除但不能被12整除的数\n能被6整",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest26",
+          "task": "contest",
+          "expected": "1080",
+          "answer": "1800",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest27",
+          "task": "contest",
+          "expected": "8",
+          "answer": "我们要求用 $1 \\times 2$ 的骨牌铺满 $2 \\times 5$ 的矩形，求铺法的总数。\n\n这个问题是一个经典的递推问题，可以使用递推法来解决。\n\n设 $f(n)$ 表示用 $1 \\times 2$ 骨牌铺满 $2 \\times n$ 矩形的铺法数。\n\n我们考虑 $n = 1$ 到 $n = 5$ 的情况：\n\n- $f(1) = 1$：只能竖着放一块骨牌。\n- $f(2) = 2$：可以放两块竖着的，或者两块横着的。\n- $f(3) = 3$：可以通过递推得到。\n- $f(4) = 5$：可以通过递推得到。\n- $f(5) = 8$：可以通过递推得到。\n\n递推公式为：\n\n$$\nf(n) = f(n-1) + f(n-2)\n$$\n\n这个递推关系来源于：在 $2 \\times n$ 的矩形中，最后一列可以是：\n- 一个竖着的骨牌（此时剩下 $2 \\times (n-1)$ 的区域），",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest28",
+          "task": "contest",
+          "expected": "1/17",
+          "answer": "我们来计算从一副 52 张扑克牌中抽 2 张，**两张同为红桃**的概率。\n\n---\n\n### 步骤 1：确定总的抽法数\n\n从 52 张牌中抽取 2 张的组合数是：\n\n$$\n\\binom{52}{2} = \\frac{52 \\times 51}{2} = 1326\n$$\n\n---\n\n### 步骤 2：确定符合条件的抽法数\n\n红桃有 13 张牌，从中抽取 2 张的组合数是：\n\n$$\n\\binom{13}{2} = \\frac{13 \\times 12}{2} = 78\n$$\n\n---\n\n### 步骤 3：计算概率\n\n概率 = 符合条件的抽法数 ÷ 总的抽法数：\n\n$$\nP = \\frac{78}{1326}\n$$\n\n化简这个分数：\n\n$$\n\\frac{78}{1326} = \\frac{13}{221}\n$$\n\n---\n\n### 最终答案：\n\n$$\n\\boxed{\\frac{13}{221}",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest29",
+          "task": "contest",
+          "expected": "2",
+          "answer": "无向树有 $ n - 1 $ 条边。当删除一条边时，树会被分成两个连通分量。\n\n因为树有 12 个顶点，所以有 $ 12 - 1 = 11 $ 条边。\n\n删除任意一条边后，树会被分成两个连通分量。\n\n因此，答案是：**2**。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest30",
+          "task": "contest",
+          "expected": "21",
+          "answer": "42",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest31",
+          "task": "contest",
+          "expected": "36",
+          "answer": "12和18的最小公倍数是36。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest32",
+          "task": "contest",
+          "expected": "25",
+          "answer": "25",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest33",
+          "task": "contest",
+          "expected": "24",
+          "answer": "2^10 = 1024  \n1024 ÷ 1000 的余数是 24  \n\n答案：24",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest34",
+          "task": "contest",
+          "expected": "30",
+          "answer": "排列数 $ A(6,2) $ 的计算公式为：\n\n$$\nA(6,2) = 6 \\times 5 = 30\n$$\n\n只输出数字：**30**。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest35",
+          "task": "contest",
+          "expected": "12",
+          "answer": "完全图 $ K_5 $ 有 5 个顶点。哈密顿回路是经过每个顶点一次并回到起点的回路。\n\n在计算哈密顿回路的数量时，考虑以下几点：\n\n- 起点固定：我们固定一个顶点作为起点。\n- 方向不区分：即顺时针和逆时针方向视为同一条回路。\n\n因此，我们只需计算从固定起点出发，经过其余 4 个顶点的排列数，再除以 2（因为方向不区分）。\n\n从固定起点出发，其余 4 个顶点的排列数是 $ 4! = 24 $。\n\n由于方向不区分，所以哈密顿回路的数量为：\n\n$$\n\\frac{4!}{2} = \\frac{24}{2} = 12\n$$\n\n**答案：12**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest36",
+          "task": "contest",
+          "expected": "FF",
+          "answer": "FF",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest37",
+          "task": "contest",
+          "expected": "8",
+          "answer": "8",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest38",
+          "task": "contest",
+          "expected": "6",
+          "answer": "用贪心策略（每次选最大的可能面值）来凑63：\n\n63 ÷ 25 = 2 余 13  \n13 ÷ 10 = 1 余 3  \n3 ÷ 5 = 0 余 3  \n3 ÷ 1 = 3  \n\n总硬币数 = 2 + 1 + 0 + 3 = **6**\n\n答案：6",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest39",
+          "task": "contest",
+          "expected": "144",
+          "answer": "斐波那契数列的前几项是：  \nF(1) = 1  \nF(2) = 1  \nF(3) = 2  \nF(4) = 3  \nF(5) = 5  \nF(6) = 8  \nF(7) = 13  \nF(8) = 21  \nF(9) = 34  \nF(10) = 55  \nF(11) = 89  \nF(12) = 144  \n\n所以，F(12) 等于 **144**。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest40",
+          "task": "contest",
+          "expected": "6",
+          "answer": "将3个不同的球放入2个不同的盒子，每个盒子至少1个球，可以这样计算：\n\n每个球有2种选择（放入盒子A或盒子B），所以总共有 $2^3 = 8$ 种放法。\n\n但需要排除两种情况：所有球都放在盒子A，或者所有球都放在盒子B。这两种情况各1种，所以有：\n\n$$\n8 - 2 = 6\n$$\n\n**答案：6**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest41",
+          "task": "contest",
+          "expected": "180",
+          "answer": "200",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest42",
+          "task": "contest",
+          "expected": "142",
+          "answer": "要计算1到1000中能被7整除的整数个数，可以使用以下方法：\n\n能被7整除的数是：7, 14, 21, ..., 994。\n\n这是一个等差数列，首项 $ a = 7 $，公差 $ d = 7 $。\n\n最后一个项 $ l = 994 $。\n\n等差数列项数公式为：\n\n$$\nn = \\frac{l - a}{d} + 1 = \\frac{994 - 7}{7} + 1 = \\frac{987}{7} + 1 = 141 + 1 = 142\n$$\n\n所以，1到1000中能被7整除的整数共有 **142** 个。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest43",
+          "task": "contest",
+          "expected": "1/6",
+          "answer": "我们来计算投掷两个公平六面骰子，点数之和为 **7** 的概率。\n\n---\n\n### 一、总的可能性数\n\n每个骰子有 6 个面，所以两个骰子的总组合数为：\n\n$$\n6 \\times 6 = 36\n$$\n\n---\n\n### 二、点数之和为 7 的情况\n\n我们列出所有两个骰子点数之和为 7 的组合：\n\n- (1, 6)\n- (2, 5)\n- (3, 4)\n- (4, 3)\n- (5, 2)\n- (6, 1)\n\n共有 **6** 种情况。\n\n---\n\n### 三、概率计算\n\n概率 = 有利情况数 / 总情况数\n\n$$\nP = \\frac{6}{36} = \\frac{1}{6}\n$$\n\n---\n\n### 答案：\n\n$$\n\\boxed{\\frac{1}{6}}\n$$",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest44",
+          "task": "contest",
+          "expected": "15",
+          "answer": "完全二叉树的高度为 4（根为第 1 层），则它的层数为 4 层。  \n完全二叉树的节点数最多时，每一层都填满。\n\n第 1 层：1 个节点  \n第 2 层：2 个节点  \n第 3 层：4 个节点  \n第 4 层：8 个节点  \n\n总节点数 = 1 + 2 + 4 + 8 = **15**\n\n答案：15",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest45",
+          "task": "contest",
+          "expected": "3",
+          "answer": "7",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest46",
+          "task": "contest",
+          "expected": "48",
+          "answer": "要计算5个人排成一排，其中甲乙两人必须相邻的排法数：\n\n1. 将甲和乙视为一个“整体”，这样就有4个“元素”需要排列：[甲乙]、丙、丁、戊。\n2. 这4个元素可以排列的方式有 $4! = 24$ 种。\n3. 甲和乙在“整体”中可以有两种排列方式：甲乙或乙甲。\n\n所以总共有 $24 \\times 2 = 48$ 种排法。\n\n答案是：**48**。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest47",
+          "task": "contest",
+          "expected": "17",
+          "answer": "我们要求最小的正整数 $ x $，使得：\n\n$$\n\\begin{cases}\nx \\equiv 3 \\pmod{7} \\\\\nx \\equiv 2 \\pmod{5}\n\\end{cases}\n$$\n\n### 第一步：列出满足 $ x \\equiv 3 \\pmod{7} $ 的数\n这些数是：3, 10, 17, 24, 31, 38, 45, 52, 59, 66, 73, 80, 87, 94, 101, 108, 115, 122, 129, 136, ...\n\n### 第二步：检查这些数中哪一个满足 $ x \\equiv 2 \\pmod{5} $\n\n我们逐个检查：\n\n- 3：$ 3 \\mod 5 = 3 $ ❌\n- 10：$ 10 \\mod 5 = 0 $ ❌\n- 17：$ 17 \\mod 5 = 2 $ ✅\n\n所以，最小的正整数是 **17**。\n\n### 答案：17",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest48",
+          "task": "contest",
+          "expected": "3",
+          "answer": "8 个元素进行归并排序时，自底向上合并的层数等于 log₂(8) 的整数部分加 1。因为 2³ = 8，所以 log₂(8) = 3，因此层数为 3 + 1 = 4。\n\n答案是：4",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest49",
+          "task": "contest",
+          "expected": "A",
+          "answer": "B. 不一定",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest50",
+          "task": "contest",
+          "expected": "8",
+          "answer": "字符串 \"abc\" 的不同子序列（包括空序列）的个数可以通过以下方法计算：\n\n每个字符都有两种选择：出现或不出现。因此，对于长度为 $ n $ 的字符串，总共有 $ 2^n $ 个子序列（包括空序列）。\n\n对于 \"abc\"，长度为 3，所以：\n\n$$\n2^3 = 8\n$$\n\n因此，答案是：\n\n**8**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code01",
+          "task": "code",
+          "expected": "[1,2,3]",
+          "answer": "`list(range(5))[1:4]` 的结果是：\n\n```\n[1, 2, 3]\n```",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code02",
+          "task": "code",
+          "expected": "12",
+          "answer": "我们来逐步计算这个 JavaScript 表达式：\n\n```js\n[1, 2, 3].map(x => x * 2).reduce((a, b) => a + b, 0)\n```\n\n1. **map 部分**：\n   ```js\n   [1, 2, 3].map(x => x * 2)\n   ```\n   - `map` 会将数组中的每个元素乘以 2：\n     - 1 → 2\n     - 2 → 4\n     - 3 → 6\n   - 结果是 `[2, 4, 6]`\n\n2. **reduce 部分**：\n   ```js\n   [2, 4, 6].reduce((a, b) => a + b, 0)\n   ```\n   - 初始值为 0。\n   - 0 + 2 = 2\n   - 2 + 4 = 6\n   - 6 + 6 = 12\n\n最终结果是 **12**。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code03",
+          "task": "code",
+          "expected": "2.5",
+          "answer": "3 // 2 的结果是 1，3 / 2 的结果是 1.5，它们的和是 2.5。  \n只输出数字：2.5",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code04",
+          "task": "code",
+          "expected": "ababab",
+          "answer": "aba",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "code05",
+          "task": "code",
+          "expected": "C",
+          "answer": "C. O(n²)",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code06",
+          "task": "code",
+          "expected": "None",
+          "answer": "None",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code07",
+          "task": "code",
+          "expected": "B",
+          "answer": "B. 整数",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code08",
+          "task": "code",
+          "expected": "git reset --soft HEAD~1",
+          "answer": "git reset --soft HEAD~1",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code09",
+          "task": "code",
+          "expected": "a",
+          "answer": "我们来看这个 Python 表达式：\n\n```python\nsorted([('b',2),('a',1),('c',3)], key=lambda x:x[1])\n```\n\n这个表达式对列表 `[('b',2), ('a',1), ('c',3)]` 按照每个元组的第二个元素（即 `x[1]`）进行排序。\n\n排序后的结果是：\n\n```python\n[('a', 1), ('b', 2), ('c', 3)]\n```\n\n所以，排序后第一个元组的第一个元素是 `'a'`。\n\n**答案：a**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code10",
+          "task": "code",
+          "expected": "21",
+          "answer": "33",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "code11",
+          "task": "code",
+          "expected": "TypeError",
+          "answer": "TypeError",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code12",
+          "task": "code",
+          "expected": "['12','3']",
+          "answer": "`re.findall(r'\\d+', 'a12b3')` 的结果是：\n\n```\n['12', '3']\n```",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code13",
+          "task": "code",
+          "expected": "[1,9,25]",
+          "answer": "[1, 9]",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "code14",
+          "task": "code",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code15",
+          "task": "code",
+          "expected": "['d','c','b','a']",
+          "answer": "Python 表达式 `list('abcd')[::-1]` 的结果是：\n\n```\n['d', 'c', 'b', 'a']\n```",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code16",
+          "task": "code",
+          "expected": "object",
+          "answer": "object",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code17",
+          "task": "code",
+          "expected": "3",
+          "answer": "在 Python 中，函数定义 `def f(x=[])` 时，`x=[]` 是默认参数。这个默认值会在函数第一次被调用时初始化一次，之后每次调用函数时，这个默认值不会被重新创建，而是被重复使用。\n\n所以，当连续调用 `f()` 三次时，`x` 是同一个列表对象，每次调用 `f()` 时，`x.append(1)` 会向这个列表添加元素。\n\n让我们逐步分析：\n\n- 第一次调用 `f()`：`x = []`（初始化），然后 `x.append(1)`，列表变成 `[1]`。\n- 第二次调用 `f()`：`x` 仍然是同一个列表 `[1]`，然后 `x.append(1)`，列表变成 `[1, 1]`。\n- 第三次调用 `f()`：`x` 仍然是同一个列表 `[1, 1]`，然后 `x.append(1)`，列表变成 `[1, 1, 1]`。\n\n所以，第三次调用 `f()` 时返回的列表是 `",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code18",
+          "task": "code",
+          "expected": "True",
+          "answer": "True",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code19",
+          "task": "code",
+          "expected": "B",
+          "answer": "B. 0",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code20",
+          "task": "code",
+          "expected": "B",
+          "answer": "B. git reset --hard HEAD~1",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code21",
+          "task": "code",
+          "expected": "A",
+          "answer": "A. git diff",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code22",
+          "task": "code",
+          "expected": "__exit__",
+          "answer": "__exit__",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code23",
+          "task": "code",
+          "expected": "[5,3,1]",
+          "answer": "`sorted([5,1,3], reverse=True)` 的结果是：\n\n```\n[5, 3, 1]\n```",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code24",
+          "task": "code",
+          "expected": "15",
+          "answer": "15",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code25",
+          "task": "code",
+          "expected": "0010",
+          "answer": "'10'.zfill(4) 的结果是 `'10'`。",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "code26",
+          "task": "code",
+          "expected": "['7','89']",
+          "answer": "在 Python 中，`re.findall(r'\\d+', 'x7y89z')` 的结果是：\n\n```\n['7', '89']\n```\n\n### 解释：\n- `r'\\d+'` 是一个正则表达式，匹配一个或多个数字。\n- 在字符串 `'x7y89z'` 中，`'\\d+'` 会匹配到 `'7'` 和 `'89'`。\n- `re.findall()` 返回所有匹配的子串，按出现顺序排列。\n\n所以最终结果是 `['7', '89']`。",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "code27",
+          "task": "code",
+          "expected": "3",
+          "answer": "执行 `a, b = 3, 5` 后，`a = 3`，`b = 5`。\n\n接着执行 `a, b = b, a`，这会交换 `a` 和 `b` 的值。\n\n所以，执行完后，`b` 的值是 `3`。\n\n只输出数字：3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code28",
+          "task": "code",
+          "expected": "255",
+          "answer": "255",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code29",
+          "task": "code",
+          "expected": "4",
+          "answer": "时间复杂度为 $ O(n^2) $ 的算法，当输入规模 $ n $ 从 1000 扩大到 2000 时，操作次数大约扩大为：\n\n$$\n\\left( \\frac{2000}{1000} \\right)^2 = 2^2 = 4\n$$\n\n只输出数字：**4**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code30",
+          "task": "code",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code31",
+          "task": "code",
+          "expected": "False",
+          "answer": "False",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code32",
+          "task": "code",
+          "expected": "[2,5,8]",
+          "answer": "`list(range(2, 10, 3))` 的结果是：\n\n```\n[2, 5, 8]\n```",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code33",
+          "task": "code",
+          "expected": "3",
+          "answer": "4",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "code34",
+          "task": "code",
+          "expected": "LIMIT 10",
+          "answer": "LIMIT 10",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code35",
+          "task": "code",
+          "expected": "git log",
+          "answer": "git log",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code36",
+          "task": "code",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code37",
+          "task": "code",
+          "expected": "[2,4,6]",
+          "answer": "[2, 4, 6]",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code38",
+          "task": "code",
+          "expected": "0",
+          "answer": "0",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code39",
+          "task": "code",
+          "expected": "FROM",
+          "answer": "FROM",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code40",
+          "task": "code",
+          "expected": "then",
+          "answer": "then()",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code41",
+          "task": "code",
+          "expected": "31",
+          "answer": "255",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "code42",
+          "task": "code",
+          "expected": "C",
+          "answer": "C. O(n log n)",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code43",
+          "task": "code",
+          "expected": "tail -n 20",
+          "answer": "tail -n 20 文件名",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code44",
+          "task": "code",
+          "expected": "is",
+          "answer": "is",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code45",
+          "task": "code",
+          "expected": "2",
+          "answer": "列表推导式 `[x for x in range(5) if x % 2]` 的作用是生成一个列表，其中包含 `range(5)` 中满足 `x % 2` 为真（即奇数）的元素。\n\n`range(5)` 是 `[0, 1, 2, 3, 4]`，其中满足 `x % 2 != 0` 的是 `1` 和 `3`。\n\n所以列表是 `[1, 3]`，长度是 2。\n\n答案是：2",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code46",
+          "task": "code",
+          "expected": "['a','b']",
+          "answer": "['a','b']",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code47",
+          "task": "code",
+          "expected": "B",
+          "answer": "B. 未发生异常时",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code48",
+          "task": "code",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code49",
+          "task": "code",
+          "expected": "A",
+          "answer": "A. 稳定",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code50",
+          "task": "code",
+          "expected": "2",
+          "answer": "3",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text01",
+          "task": "agent_text",
+          "expected": "#submit",
+          "answer": "#submit",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text02",
+          "task": "agent_text",
+          "expected": "Block",
+          "answer": "Block",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text03",
+          "task": "agent_text",
+          "expected": "7K3",
+          "answer": "7K3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text04",
+          "task": "agent_text",
+          "expected": "7",
+          "answer": "扫雷：3×3 区域中心格数字为 1，周围 8 格中已确认 1 个是雷。\n\n中心格数字为 1 表示周围 8 个格子中有 1 个雷，其余 7 个格子是安全的。\n\n但题目中说“周围 8 格中已确认 1 个是雷”，所以剩下的 7 个格子中，有 7 - (8 - 1) = 7 - 7 = 0 个是确定安全的？\n\n不对，应该这样理解：\n\n中心格数字为 1，表示周围 8 个格子中有 1 个雷，其余 7 个格子是安全的。\n\n但题目中说“周围 8 格中已确认 1 个是雷”，所以剩下的 7 个格子中，有 7 个是确定安全的。\n\n所以，剩余未揭开且确定安全的格子有 **7** 个。\n\n**7**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text05",
+          "task": "agent_text",
+          "expected": "下",
+          "answer": "右",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text06",
+          "task": "agent_text",
+          "expected": "waitForSelector",
+          "answer": "waitForSelector",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text07",
+          "task": "agent_text",
+          "expected": "fill",
+          "answer": "fill",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text08",
+          "task": "agent_text",
+          "expected": "scrollTo",
+          "answer": "scrollTo()",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text09",
+          "task": "agent_text",
+          "expected": "5",
+          "answer": "从 (1,1) 到 (3,4) 的曼哈顿距离是：  \n|3-1| + |4-1| = 2 + 3 = 5  \n\n因此，最少需要 **5** 步。  \n只输出数字：**5**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text10",
+          "task": "agent_text",
+          "expected": "Reject all",
+          "answer": "Reject all",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text11",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B. 不选它并提交",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text12",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text13",
+          "task": "agent_text",
+          "expected": "#agree",
+          "answer": "#agree",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text14",
+          "task": "agent_text",
+          "expected": "#save",
+          "answer": "#save",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text15",
+          "task": "agent_text",
+          "expected": "textContent",
+          "answer": "textContent()",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text16",
+          "task": "agent_text",
+          "expected": "waitForResponse",
+          "answer": "expect.request()",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text17",
+          "task": "agent_text",
+          "expected": "selectOption",
+          "answer": "select_option",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text18",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A. 监听 dialog 并调用 accept()",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text19",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "C. 无法确定",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text20",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text21",
+          "task": "agent_text",
+          "expected": "preventDefault",
+          "answer": "preventDefault()",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text22",
+          "task": "agent_text",
+          "expected": "screenshot",
+          "answer": "page.screenshot()",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text23",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text24",
+          "task": "agent_text",
+          "expected": "150",
+          "answer": "150",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text25",
+          "task": "agent_text",
+          "expected": "Reject all",
+          "answer": "Reject all",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text26",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text27",
+          "task": "agent_text",
+          "expected": "getItem",
+          "answer": "getItem",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text28",
+          "task": "agent_text",
+          "expected": "frameLocator",
+          "answer": "frame",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text29",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text30",
+          "task": "agent_text",
+          "expected": "60",
+          "answer": "要点击按钮，水平方向需要从鼠标位置 (40, 50) 移动到按钮位置 (100, 50)。水平方向的移动距离为：\n\n$$ 100 - 40 = 60 $$\n\n只输出数字：**60**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text31",
+          "task": "agent_text",
+          "expected": "click",
+          "answer": "click()",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text32",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text33",
+          "task": "agent_text",
+          "expected": "#submit",
+          "answer": "#id.submit",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text34",
+          "task": "agent_text",
+          "expected": "//button",
+          "answer": "//button",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text35",
+          "task": "agent_text",
+          "expected": "fill",
+          "answer": "type",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text36",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "B. 不会穿透",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text37",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text38",
+          "task": "agent_text",
+          "expected": "dragTo",
+          "answer": "dragAndDrop",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text39",
+          "task": "agent_text",
+          "expected": "isVisible",
+          "answer": "is_visible()",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text40",
+          "task": "agent_text",
+          "expected": "waitForLoadState",
+          "answer": "page.waitForLoadState()",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text41",
+          "task": "agent_text",
+          "expected": "selectOption",
+          "answer": "selectOption",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text42",
+          "task": "agent_text",
+          "expected": "document.title",
+          "answer": "window.title",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text43",
+          "task": "agent_text",
+          "expected": "C",
+          "answer": "C",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text44",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text45",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A. 在视口内",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text46",
+          "task": "agent_text",
+          "expected": "setInputFiles",
+          "answer": "upload_file",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text47",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text48",
+          "task": "agent_text",
+          "expected": "hover",
+          "answer": "hover",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text49",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text50",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        }
+      ]
+    }
+  }
+}

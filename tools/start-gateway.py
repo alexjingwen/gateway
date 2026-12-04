@@ -53,6 +53,28 @@ def health_ok(port: int, timeout=2.0) -> bool:
         return False
 
 
+def port_free(port: int, host: str = "0.0.0.0") -> bool:
+    """端口是否真的能 bind。
+
+    lsof 看不到监听 ≠ 能 bind：旧进程刚 SIGTERM、socket 尚在退出路径时，
+    lsof 可能已返回空而内核仍拒绝 bind（EADDRINUSE），于是新进程起来就死，
+    而 health 探测打到还没退干净的旧进程上，报出一个假的"启动成功"。
+    所以判定必须落在 bind 本身。
+    """
+    wildcard = host in ("0.0.0.0", "::", "", "*")
+    fam = socket.AF_INET6 if (":" in host or host == "::") else socket.AF_INET
+    bind_host = "::" if wildcard and fam == socket.AF_INET6 else ("" if wildcard else host)
+    s = socket.socket(fam, socket.SOCK_STREAM)
+    try:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        s.bind((bind_host, port))
+        return True
+    except OSError:
+        return False
+    finally:
+        s.close()
+
+
 def main():
     pl = load_plist()
     env = dict(os.environ)
@@ -87,12 +109,14 @@ def main():
             os.kill(pid, signal.SIGTERM)
         except ProcessLookupError:
             pass
-    deadline = time.time() + 15
-    while time.time() < deadline and pids_on(port):
+    # 等的条件从"lsof 看不到 pid"改成"端口真的能 bind"：前者会在旧进程
+    # 尚未释放 socket 时提前放行，导致新进程 bind 失败、health 命中旧进程假成功。
+    deadline = time.time() + 30
+    while time.time() < deadline and not port_free(port, host):
         time.sleep(0.3)
-    leftover = pids_on(port)
-    if leftover:
-        print(f"⚠️ 旧进程未退出：{leftover}（不强制 kill，请人工确认）")
+    if not port_free(port, host):
+        leftover = pids_on(port)
+        print(f"⚠️ 端口 {port} 仍不可用（pid={leftover or '无'}），未启动新进程")
         return 1
 
     log = open(LOG, "a")

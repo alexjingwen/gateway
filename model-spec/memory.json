@@ -1,0 +1,278 @@
+{
+  "schema": 1,
+  "top_rss": [
+    {
+      "pid": 79062,
+      "name": "llama-server",
+      "gib": 17.926
+    },
+    {
+      "pid": 76180,
+      "name": "llama-server",
+      "gib": 15.209
+    },
+    {
+      "pid": 60395,
+      "name": "gmlx",
+      "gib": 1.114
+    },
+    {
+      "pid": 1372,
+      "name": "WorkBuddy Helper (Renderer)",
+      "gib": 0.895
+    },
+    {
+      "pid": 1382,
+      "name": "DeepSeek Harness",
+      "gib": 0.557
+    },
+    {
+      "pid": 1385,
+      "name": "Electron",
+      "gib": 0.452
+    },
+    {
+      "pid": 1251,
+      "name": "Electron",
+      "gib": 0.442
+    },
+    {
+      "pid": 46937,
+      "name": "mksSandbox",
+      "gib": 0.429
+    },
+    {
+      "pid": 39068,
+      "name": "Electron",
+      "gib": 0.41
+    },
+    {
+      "pid": 10905,
+      "name": "VMware Fusion",
+      "gib": 0.377
+    },
+    {
+      "pid": 1370,
+      "name": "com.apple.WebKit.WebContent",
+      "gib": 0.345
+    },
+    {
+      "pid": 1361,
+      "name": "DeepSeek Harness Helper (Render",
+      "gib": 0.318
+    },
+    {
+      "pid": 52554,
+      "name": "ego lite",
+      "gib": 0.286
+    },
+    {
+      "pid": 1979,
+      "name": "Spotlight",
+      "gib": 0.278
+    },
+    {
+      "pid": 1262,
+      "name": "Messages",
+      "gib": 0.274
+    },
+    {
+      "pid": 55525,
+      "name": "ToDesk",
+      "gib": 0.268
+    },
+    {
+      "pid": 1748,
+      "name": "com.docker.backend",
+      "gib": 0.265
+    },
+    {
+      "pid": 1274,
+      "name": "Finder",
+      "gib": 0.239
+    },
+    {
+      "pid": 1254,
+      "name": "DeepSeek Harness",
+      "gib": 0.215
+    },
+    {
+      "pid": 1078,
+      "name": "corespotlightd",
+      "gib": 0.194
+    },
+    {
+      "pid": 1257,
+      "name": "Safari",
+      "gib": 0.191
+    },
+    {
+      "pid": 1264,
+      "name": "Mail",
+      "gib": 0.182
+    },
+    {
+      "pid": 39069,
+      "name": "node",
+      "gib": 0.177
+    },
+    {
+      "pid": 74498,
+      "name": "SCIM_Extension",
+      "gib": 0.176
+    },
+    {
+      "pid": 1035,
+      "name": "mediaanalysisd",
+      "gib": 0.169
+    },
+    {
+      "pid": 1991,
+      "name": "Docker Desktop",
+      "gib": 0.169
+    },
+    {
+      "pid": 39130,
+      "name": "Electron",
+      "gib": 0.153
+    },
+    {
+      "pid": 52667,
+      "name": "ego Helper (Aperitif Renderer)",
+      "gib": 0.152
+    },
+    {
+      "pid": 1322,
+      "name": "WorkBuddy Helper (GPU)",
+      "gib": 0.15
+    },
+    {
+      "pid": 608,
+      "name": "loginwindow",
+      "gib": 0.146
+    },
+    {
+      "pid": 1024,
+      "name": "suggestd",
+      "gib": 0.12
+    },
+    {
+      "pid": 1256,
+      "name": "Activity Monitor",
+      "gib": 0.119
+    },
+    {
+      "pid": 1174,
+      "name": "duetexpertd",
+      "gib": 0.118
+    },
+    {
+      "pid": 16739,
+      "name": "Preview",
+      "gib": 0.117
+    },
+    {
+      "pid": 52665,
+      "name": "ego Helper (Aperitif Renderer)",
+      "gib": 0.114
+    },
+    {
+      "pid": 1298,
+      "name": "WallpaperAerialsExtension",
+      "gib": 0.113
+    },
+    {
+      "pid": 52562,
+      "name": "ego Helper (Aperitif)",
+      "gib": 0.112
+    },
+    {
+      "pid": 1114,
+      "name": "NotificationCenter",
+      "gib": 0.102
+    },
+    {
+      "pid": 16785,
+      "name": "com.apple.appkit.xpc.openAndSav",
+      "gib": 0.093
+    },
+    {
+      "pid": 1498,
+      "name": "node",
+      "gib": 0.092
+    }
+  ],
+  "models": {
+    "flash": {
+      "label": "Qwen3.8-Flash-Next UD-Q4_K_XL",
+      "id": "qwen3.8-flash-next",
+      "weights_bytes": 112238658778,
+      "weights_source": "gguf files",
+      "kv_bytes_per_token": 98304,
+      "kv_source": "gguf metadata, f16 K+V",
+      "arch": {
+        "layers": 48,
+        "kv_heads": 2,
+        "head_dim": 256
+      },
+      "ctx_max": 131072,
+      "kv_at_ctx_bytes": 12884901888,
+      "listener_pid": 60395,
+      "listener_rss_bytes": 1196343296
+    },
+    "gptoss": {
+      "label": "gpt-oss:20b",
+      "id": "gpt-oss:20b",
+      "weights_bytes": 13793441566,
+      "weights_source": "ollama /api/tags size",
+      "ollama_arch": {
+        "gpt-oss.attention.head_count_kv": 8,
+        "gpt-oss.attention.key_length": 64,
+        "gpt-oss.block_count": 24,
+        "gpt-oss.context_length": 131072,
+        "gpt-oss.rope.scaling.original_context_length": 4096,
+        "kv_bytes_per_token": 49152
+      },
+      "kv_bytes_per_token": 49152,
+      "kv_source": "ollama /api/show model_info, f16 K+V",
+      "ctx_max": 131072,
+      "kv_at_ctx_bytes": 6442450944,
+      "listener_pid": 10881,
+      "listener_rss_bytes": 44761088
+    },
+    "mid": {
+      "label": "Qwen3-30B-A3B Q4_K_M (MoE 3.3B active)",
+      "id": "qwen3-30b-a3b",
+      "weights_bytes": 18556686912,
+      "weights_source": "gguf files",
+      "kv_bytes_per_token": 98304,
+      "kv_source": "gguf metadata, f16 K+V",
+      "arch": {
+        "layers": 48,
+        "kv_heads": 4,
+        "head_dim": 128
+      },
+      "ctx_max": 32768,
+      "kv_at_ctx_bytes": 3221225472,
+      "listener_pid": 76180,
+      "listener_rss_bytes": 16331014144
+    },
+    "light": {
+      "label": "Qwen3-4B Q4_K_M",
+      "id": "qwen3-4b",
+      "weights_bytes": 2497281312,
+      "weights_source": "gguf files",
+      "kv_bytes_per_token": 147456,
+      "kv_source": "gguf metadata, f16 K+V",
+      "arch": {
+        "layers": 36,
+        "kv_heads": 8,
+        "head_dim": 128
+      },
+      "ctx_max": 32768,
+      "kv_at_ctx_bytes": 4831838208,
+      "listener_pid": 79062,
+      "listener_rss_bytes": 19247726592
+    }
+  }
+}

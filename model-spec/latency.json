@@ -1,0 +1,69 @@
+{
+  "schema": 1,
+  "method": {
+    "prompt_chars": 27,
+    "max_tokens": 24,
+    "repeat": 5,
+    "warmup": 2,
+    "ttft": "流式首个非空 delta（content/reasoning/tool_calls）到达时间",
+    "e2e_short": "同一条短请求的完整流式结束时间",
+    "concurrency": "两路并发 TTFT；flash 最多出现一次（gmlx MTP 不支持自身并发）",
+    "thinking": "disabled"
+  },
+  "models": {
+    "flash": {
+      "ttft_ms": 619.2,
+      "ttft_p95_ms": 1476.0,
+      "e2e_short_ms": 1288.7,
+      "e2e_blocking_ms": 792.9,
+      "completion_tokens": 12,
+      "samples": 5
+    },
+    "gptoss": {
+      "ttft_ms": 75.9,
+      "ttft_p95_ms": 83.0,
+      "e2e_short_ms": 269.2,
+      "e2e_blocking_ms": 406.9,
+      "completion_tokens": 24,
+      "samples": 5
+    },
+    "mid": {
+      "ttft_ms": 21.8,
+      "ttft_p95_ms": 24.6,
+      "e2e_short_ms": 152.6,
+      "e2e_blocking_ms": 136.1,
+      "completion_tokens": 13,
+      "samples": 5
+    },
+    "light": {
+      "ttft_ms": 42.9,
+      "ttft_p95_ms": 85.8,
+      "e2e_short_ms": 169.6,
+      "e2e_blocking_ms": 121.3,
+      "completion_tokens": 9,
+      "samples": 5
+    }
+  },
+  "concurrency": {
+    "light+mid": {
+      "light": {
+        "ttft_ms": 85.5,
+        "e2e_ms": 554.1
+      },
+      "mid": {
+        "ttft_ms": 93.9,
+        "e2e_ms": 864.0
+      }
+    },
+    "gptoss+flash": {
+      "gptoss": {
+        "ttft_ms": 213.5,
+        "e2e_ms": 1198.1
+      },
+      "flash": {
+        "ttft_ms": 1896.6,
+        "e2e_ms": 1896.6
+      }
+    }
+  }
+}

@@ -1,0 +1,761 @@
+{
+  "schema": 1,
+  "generated_at": "2026-12-04T21:45:05",
+  "machine": {
+    "host": "openmac-studio",
+    "arch": "Apple M3 Ultra",
+    "unified_memory_gb": 256,
+    "memory_bandwidth_gbs": 819
+  },
+  "gateway": {
+    "base": "http://127.0.0.1:3000",
+    "api_key_env": "TG_API_KEY (此文件不存明文 key)",
+    "candidate_pool": [
+      "flash",
+      "gptoss",
+      "mid",
+      "light"
+    ]
+  },
+  "method": {
+    "speed": {
+      "output_tokens": 200,
+      "repeat": 2,
+      "conc_note": "flash 在并发组中最多 1 个请求（gmlx MTP 不支持自身并发）",
+      "gptoss_calibration": "用 Ollama 原生 /api/generate 的 eval_count/eval_duration 重测；OpenAI 兼容层的 wall 估算把 prefill 与 reasoning 摊入分母，系统性低估"
+    },
+    "quality": {
+      "objective_weight": 0.75,
+      "judge_weight": 0.25,
+      "judge_model": "qwen3.8-flash-next (blind, shuffled labels)",
+      "limitation": "judge 自身在被测集合内；盲评降低但不消除自评偏差，故权重仅 0.25",
+      "thinking": "disabled for all models"
+    },
+    "quality_by_task": {
+      "tasks": {
+        "contest": "竞赛解题：数学/信息学风格，程序化核对答案",
+        "code": "代码工程：语言语义、调试、复杂度、工具链",
+        "agent_text": "网页操控-文本接地：HTML/DOM/文字/浏览器 API，工具已把页面文本化，模型不接触像素",
+        "agent_ocr": "网页操控-视觉接地：从截图读取验证码/按钮/表单/数值，仅 vision=true 模型可测"
+      },
+      "per_task": 50,
+      "per_task_ocr": 24,
+      "ocr_scope": "仅 capability.json 中 vision=true 的模型参与；其余记 null（N/A），不按 0 分计入",
+      "score": "每族 = 该族客观题正确率（0~1）；agent_ocr 的 null 表示不具备视觉能力，而非 0 分",
+      "checker": "bench_quality.check + 结论行优先复核（task_check）；上游 500 重试 2 次，仍失败的样本不进分母",
+      "limitation": "agent_text 为结构化文本场景，非真实浏览器执行；agent_ocr 为合成截图，非真实站点；题目固定，存在过拟合风险，故只作为相对排序信号",
+      "thinking": "disabled",
+      "fixtures": "fixtures/agent_ocr/*.png 由 make_agent_ocr_fixtures.swift 可复现生成（800x450）"
+    },
+    "memory": {
+      "weights": "GGUF 文件字节 / Ollama /api/tags size（精确）",
+      "kv": "架构元数据 K/V×layers×kv_heads×head_dim×2B(f16)",
+      "rss": "libproc proc_pidinfo 监听进程驻留内存",
+      "footprint": "max(weights, rss + kv@ctx)"
+    },
+    "capability": {
+      "vision": "gmlx 启用段 mmproj / Ollama capabilities / llama-server --mmproj",
+      "tools": "Ollama capabilities；其余上游无能力接口时为 null（未知即放行）",
+      "modality": "image+text / text / unknown；未知时网关回退名字特征"
+    },
+    "latency": {
+      "prompt_chars": 27,
+      "max_tokens": 24,
+      "repeat": 5,
+      "warmup": 2,
+      "ttft": "流式首个非空 delta（content/reasoning/tool_calls）到达时间",
+      "e2e_short": "同一条短请求的完整流式结束时间",
+      "concurrency": "两路并发 TTFT；flash 最多出现一次（gmlx MTP 不支持自身并发）",
+      "thinking": "disabled"
+    },
+    "normalization": "speed/quality/latency/memory 均在候选池内归一化到 0~1，越大越好；capability 是硬约束，不归一化、不参与加权"
+  },
+  "models": {
+    "flash": {
+      "id": "qwen3.8-flash-next",
+      "label": "Qwen3.8-Flash-Next UD-Q4_K_XL",
+      "endpoint": {
+        "host": "http://127.0.0.1:8090",
+        "lane": "flash",
+        "via_gateway_model": "qwen3.8-flash-next"
+      },
+      "params_b": 122,
+      "quant": "Q4_K_XL",
+      "ctx_max": 131072,
+      "note": "4 分片 + mtp drafter；Metal 缓冲不计入 RSS",
+      "capabilities": {
+        "id": "qwen3.8-flash-next",
+        "modality": "image+text",
+        "vision": true,
+        "tools": null,
+        "evidence": {
+          "vision": "gmlx 启用段挂载 ~/models/qwen3.8-flash-next/mmproj-F16.gguf（文件存在）",
+          "tools": "未知"
+        }
+      },
+      "speed": {
+        "decode_5k_tps": 49.95,
+        "prefill_5k_tps": 435.25,
+        "service_time_s": 5.99,
+        "by_prompt_size": {
+          "tiny": {
+            "elapsed_s": 4.83,
+            "prompt_tokens": 21.0,
+            "completion_tokens": 200.0,
+            "prefill_tps": 72.05,
+            "decode_tps": 56.1,
+            "decode_source": "upstream_timings",
+            "samples": 2
+          },
+          "1k": {
+            "elapsed_s": 4.89,
+            "prompt_tokens": 1011.0,
+            "completion_tokens": 200.0,
+            "prefill_tps": 852.45,
+            "decode_tps": 57.1,
+            "decode_source": "upstream_timings",
+            "samples": 2
+          },
+          "5k": {
+            "elapsed_s": 5.99,
+            "prompt_tokens": 5007.0,
+            "completion_tokens": 200.0,
+            "prefill_tps": 435.25,
+            "decode_tps": 49.95,
+            "decode_source": "upstream_timings",
+            "samples": 2
+          },
+          "15k": {
+            "elapsed_s": 20.53,
+            "prompt_tokens": 15006.0,
+            "completion_tokens": 200.0,
+            "prefill_tps": 849.4,
+            "decode_tps": 39.6,
+            "decode_source": "upstream_timings",
+            "samples": 2
+          }
+        },
+        "by_concurrency": {
+          "x4_plus_flash": {
+            "decode_tps": 27.4,
+            "factor": 0.549
+          }
+        },
+        "decode_source": "upstream_timings",
+        "score": 0.4993
+      },
+      "latency": {
+        "ttft_ms": 619.2,
+        "ttft_p95_ms": 1476.0,
+        "e2e_short_ms": 1288.7,
+        "e2e_blocking_ms": 792.9,
+        "completion_tokens": 12,
+        "samples": 5,
+        "concurrency": {
+          "gptoss+flash": {
+            "ttft_ms": 1896.6,
+            "e2e_ms": 1896.6
+          }
+        },
+        "index_ms": 887.0,
+        "score": 0.0
+      },
+      "quality": {
+        "score": 0.9167,
+        "by_task": {
+          "contest": {
+            "accuracy": 0.8478,
+            "correct": 39,
+            "total": 46,
+            "errors": 4
+          },
+          "code": {
+            "accuracy": 0.96,
+            "correct": 48,
+            "total": 50,
+            "errors": 0
+          },
+          "agent_text": {
+            "accuracy": 0.96,
+            "correct": 48,
+            "total": 50,
+            "errors": 0
+          },
+          "agent_ocr": {
+            "accuracy": 0.9565,
+            "correct": 22,
+            "total": 23,
+            "errors": 1,
+            "skipped": false
+          }
+        },
+        "task_accuracy": {
+          "contest": 0.8478,
+          "code": 0.96,
+          "agent_text": 0.96,
+          "agent_ocr": 0.9565
+        },
+        "objective_accuracy": 0.9,
+        "objective_correct": 27,
+        "objective_total": 30,
+        "by_category": {
+          "math": 0.833,
+          "reas": 1.0,
+          "logic": 0.8,
+          "fact": 0.833,
+          "code": 1.0,
+          "instr": 1.0
+        },
+        "judge_norm": 0.9667,
+        "judge_dims": {
+          "correct": 5.0,
+          "complete": 4.75,
+          "clarity": 4.75
+        }
+      },
+      "memory": {
+        "weights_bytes": 112238658778,
+        "listener_rss_bytes": 1196343296,
+        "kv_bytes_per_token": 98304,
+        "kv_at_ctx_bytes": 12884901888,
+        "footprint_bytes": 112238658778,
+        "footprint_theoretical_bytes": 125123560666,
+        "footprint_basis": "max(weights, rss + kv)",
+        "arch": {
+          "layers": 48,
+          "kv_heads": 2,
+          "head_dim": 256
+        },
+        "measurement_note": "llama-server RSS 已含 KV/compute/prompt cache，直接用 max(weights, rss)；gmlx 权重走 Metal 缓冲、Ollama 权重在 runner 子进程，监听进程 RSS 会低估，故用 max(weights, rss+kv)",
+        "score": 0.0
+      },
+      "decision": {
+        "quality": 0.9167,
+        "speed": 0.4993,
+        "latency": 0.0,
+        "memory": 0.0
+      }
+    },
+    "gptoss": {
+      "id": "gpt-oss:20b",
+      "label": "gpt-oss:20b",
+      "endpoint": {
+        "host": "http://127.0.0.1:11436",
+        "lane": "gptoss",
+        "via_gateway_model": "gpt-oss:20b"
+      },
+      "params_b": 20,
+      "quant": "MXFP4",
+      "ctx_max": 131072,
+      "note": "Ollama 第二实例；权重在 runner 子进程",
+      "capabilities": {
+        "id": "gpt-oss:20b",
+        "modality": "text",
+        "vision": false,
+        "tools": true,
+        "evidence": {
+          "vision": "Ollama /api/show capabilities=['completion', 'tools', 'thinking']",
+          "tools": "Ollama /api/show capabilities=['completion', 'tools', 'thinking']"
+        }
+      },
+      "speed": {
+        "decode_5k_tps": 53.3,
+        "prefill_5k_tps": null,
+        "service_time_s": 6.954,
+        "by_prompt_size": {
+          "tiny": {
+            "elapsed_s": 3.505,
+            "decode_tps": 62.0,
+            "prefill_tps": null,
+            "prompt_tokens": 82,
+            "completion_tokens": 200,
+            "decode_source": "ollama native eval_duration",
+            "samples": 2
+          },
+          "1k": {
+            "elapsed_s": 3.923,
+            "decode_tps": 51.8,
+            "prefill_tps": null,
+            "prompt_tokens": 1732,
+            "completion_tokens": 200,
+            "decode_source": "ollama native eval_duration",
+            "samples": 2
+          },
+          "5k": {
+            "elapsed_s": 6.954,
+            "decode_tps": 53.3,
+            "prefill_tps": null,
+            "prompt_tokens": 8392,
+            "completion_tokens": 200,
+            "decode_source": "ollama native eval_duration",
+            "samples": 2
+          },
+          "15k": {
+            "elapsed_s": 14.587,
+            "decode_tps": 46.6,
+            "prefill_tps": null,
+            "prompt_tokens": 25057,
+            "completion_tokens": 200,
+            "decode_source": "ollama native eval_duration",
+            "samples": 2
+          }
+        },
+        "by_concurrency": {
+          "x3_plus_gptoss": {
+            "decode_tps": 44.2,
+            "factor": 0.829
+          },
+          "x4_plus_flash": {
+            "decode_tps": 23.8,
+            "factor": 0.447
+          }
+        },
+        "decode_source": "ollama native eval_duration",
+        "score": 0.5327
+      },
+      "latency": {
+        "ttft_ms": 75.9,
+        "ttft_p95_ms": 83.0,
+        "e2e_short_ms": 269.2,
+        "e2e_blocking_ms": 406.9,
+        "completion_tokens": 24,
+        "samples": 5,
+        "concurrency": {
+          "gptoss+flash": {
+            "ttft_ms": 213.5,
+            "e2e_ms": 1198.1
+          }
+        },
+        "index_ms": 153.2,
+        "score": 0.9027
+      },
+      "quality": {
+        "score": 0.8208,
+        "by_task": {
+          "contest": {
+            "accuracy": 0.84,
+            "correct": 42,
+            "total": 50,
+            "errors": 0
+          },
+          "code": {
+            "accuracy": 1.0,
+            "correct": 50,
+            "total": 50,
+            "errors": 0
+          },
+          "agent_text": {
+            "accuracy": 0.96,
+            "correct": 48,
+            "total": 50,
+            "errors": 0
+          },
+          "agent_ocr": {
+            "accuracy": null,
+            "correct": 0,
+            "total": 0,
+            "errors": 0,
+            "skipped": true,
+            "reason": "capability vision=false"
+          }
+        },
+        "task_accuracy": {
+          "contest": 0.84,
+          "code": 1.0,
+          "agent_text": 0.96,
+          "agent_ocr": null
+        },
+        "objective_accuracy": 0.9,
+        "objective_correct": 27,
+        "objective_total": 30,
+        "by_category": {
+          "math": 0.833,
+          "reas": 1.0,
+          "logic": 0.8,
+          "fact": 0.833,
+          "code": 1.0,
+          "instr": 1.0
+        },
+        "judge_norm": 0.5833,
+        "judge_dims": {
+          "correct": 3.5,
+          "complete": 3.0,
+          "clarity": 2.25
+        }
+      },
+      "memory": {
+        "weights_bytes": 13793441566,
+        "listener_rss_bytes": 44761088,
+        "kv_bytes_per_token": 49152,
+        "kv_at_ctx_bytes": 6442450944,
+        "footprint_bytes": 13793441566,
+        "footprint_theoretical_bytes": 20235892510,
+        "footprint_basis": "max(weights, rss + kv)",
+        "arch": {
+          "gpt-oss.attention.head_count_kv": 8,
+          "gpt-oss.attention.key_length": 64,
+          "gpt-oss.block_count": 24,
+          "gpt-oss.context_length": 131072,
+          "gpt-oss.rope.scaling.original_context_length": 4096,
+          "kv_bytes_per_token": 49152
+        },
+        "measurement_note": "llama-server RSS 已含 KV/compute/prompt cache，直接用 max(weights, rss)；gmlx 权重走 Metal 缓冲、Ollama 权重在 runner 子进程，监听进程 RSS 会低估，故用 max(weights, rss+kv)",
+        "score": 1.0
+      },
+      "decision": {
+        "quality": 0.8208,
+        "speed": 0.5327,
+        "latency": 0.9027,
+        "memory": 1.0
+      }
+    },
+    "mid": {
+      "id": "qwen3-30b-a3b",
+      "label": "Qwen3-30B-A3B Q4_K_M (MoE 3.3B active)",
+      "endpoint": {
+        "host": "http://127.0.0.1:11437",
+        "lane": "mid",
+        "via_gateway_model": "qwen3-30b-a3b"
+      },
+      "params_b": 30,
+      "quant": "Q4_K_M",
+      "ctx_max": 32768,
+      "note": "llama-server 原生；-fa on -b 512 -ub 512",
+      "capabilities": {
+        "id": "qwen3-30b-a3b",
+        "modality": "text",
+        "vision": false,
+        "tools": null,
+        "evidence": {
+          "vision": "start-local-lanes.py 启动命令无 --mmproj（同目录也无加载）",
+          "tools": "未知"
+        }
+      },
+      "speed": {
+        "decode_5k_tps": 78.7,
+        "prefill_5k_tps": 696.65,
+        "service_time_s": 4.25,
+        "by_prompt_size": {
+          "tiny": {
+            "elapsed_s": 2.43,
+            "prompt_tokens": 22.0,
+            "completion_tokens": 200.0,
+            "prefill_tps": 73.3,
+            "decode_tps": 88.1,
+            "decode_source": "upstream_timings",
+            "samples": 2
+          },
+          "1k": {
+            "elapsed_s": 2.71,
+            "prompt_tokens": 1122.0,
+            "completion_tokens": 200.0,
+            "prefill_tps": 815.6,
+            "decode_tps": 85.65,
+            "decode_source": "upstream_timings",
+            "samples": 2
+          },
+          "5k": {
+            "elapsed_s": 4.25,
+            "prompt_tokens": 5562.0,
+            "completion_tokens": 200.0,
+            "prefill_tps": 696.65,
+            "decode_tps": 78.7,
+            "decode_source": "upstream_timings",
+            "samples": 2
+          },
+          "15k": {
+            "elapsed_s": 10.7,
+            "prompt_tokens": 16672.0,
+            "completion_tokens": 200.0,
+            "prefill_tps": 404.05,
+            "decode_tps": 60.2,
+            "decode_source": "upstream_timings",
+            "samples": 2
+          }
+        },
+        "by_concurrency": {
+          "x2_light_mid": {
+            "decode_tps": 56.7,
+            "factor": 0.72
+          },
+          "x3_plus_gptoss": {
+            "decode_tps": 39.1,
+            "factor": 0.497
+          },
+          "x4_plus_flash": {
+            "decode_tps": 17.8,
+            "factor": 0.226
+          }
+        },
+        "decode_source": "upstream_timings",
+        "score": 0.7866
+      },
+      "latency": {
+        "ttft_ms": 21.8,
+        "ttft_p95_ms": 24.6,
+        "e2e_short_ms": 152.6,
+        "e2e_blocking_ms": 136.1,
+        "completion_tokens": 13,
+        "samples": 5,
+        "concurrency": {
+          "light+mid": {
+            "ttft_ms": 93.9,
+            "e2e_ms": 864.0
+          }
+        },
+        "index_ms": 74.1,
+        "score": 1.0
+      },
+      "quality": {
+        "score": 0.825,
+        "by_task": {
+          "contest": {
+            "accuracy": 0.66,
+            "correct": 33,
+            "total": 50,
+            "errors": 0
+          },
+          "code": {
+            "accuracy": 0.92,
+            "correct": 46,
+            "total": 50,
+            "errors": 0
+          },
+          "agent_text": {
+            "accuracy": 0.68,
+            "correct": 34,
+            "total": 50,
+            "errors": 0
+          },
+          "agent_ocr": {
+            "accuracy": null,
+            "correct": 0,
+            "total": 0,
+            "errors": 0,
+            "skipped": true,
+            "reason": "capability vision=false"
+          }
+        },
+        "task_accuracy": {
+          "contest": 0.66,
+          "code": 0.92,
+          "agent_text": 0.68,
+          "agent_ocr": null
+        },
+        "objective_accuracy": 0.8,
+        "objective_correct": 24,
+        "objective_total": 30,
+        "by_category": {
+          "math": 0.667,
+          "reas": 1.0,
+          "logic": 0.6,
+          "fact": 0.833,
+          "code": 0.8,
+          "instr": 1.0
+        },
+        "judge_norm": 0.9,
+        "judge_dims": {
+          "correct": 4.75,
+          "complete": 4.0,
+          "clarity": 4.75
+        }
+      },
+      "memory": {
+        "weights_bytes": 18556686912,
+        "listener_rss_bytes": 16331014144,
+        "kv_bytes_per_token": 98304,
+        "kv_at_ctx_bytes": 3221225472,
+        "footprint_bytes": 18556686912,
+        "footprint_theoretical_bytes": 21777912384,
+        "footprint_basis": "rss (native llama-server, KV included)",
+        "arch": {
+          "layers": 48,
+          "kv_heads": 4,
+          "head_dim": 128
+        },
+        "measurement_note": "llama-server RSS 已含 KV/compute/prompt cache，直接用 max(weights, rss)；gmlx 权重走 Metal 缓冲、Ollama 权重在 runner 子进程，监听进程 RSS 会低估，故用 max(weights, rss+kv)",
+        "score": 0.9516
+      },
+      "decision": {
+        "quality": 0.825,
+        "speed": 0.7866,
+        "latency": 1.0,
+        "memory": 0.9516
+      }
+    },
+    "light": {
+      "id": "qwen3-4b",
+      "label": "Qwen3-4B Q4_K_M",
+      "endpoint": {
+        "host": "http://127.0.0.1:11438",
+        "lane": "light",
+        "via_gateway_model": "qwen3-4b"
+      },
+      "params_b": 4,
+      "quant": "Q4_K_M",
+      "ctx_max": 32768,
+      "note": "llama-server 原生；-fa on -b 512 -ub 512",
+      "capabilities": {
+        "id": "qwen3-4b",
+        "modality": "text",
+        "vision": false,
+        "tools": null,
+        "evidence": {
+          "vision": "start-local-lanes.py 启动命令无 --mmproj（同目录也无加载）",
+          "tools": "未知"
+        }
+      },
+      "speed": {
+        "decode_5k_tps": 100.05,
+        "prefill_5k_tps": 638.0,
+        "service_time_s": 3.87,
+        "by_prompt_size": {
+          "tiny": {
+            "elapsed_s": 1.73,
+            "prompt_tokens": 22.0,
+            "completion_tokens": 200.0,
+            "prefill_tps": 177.9,
+            "decode_tps": 119.7,
+            "decode_source": "upstream_timings",
+            "samples": 2
+          },
+          "1k": {
+            "elapsed_s": 2.1,
+            "prompt_tokens": 1122.0,
+            "completion_tokens": 200.0,
+            "prefill_tps": 824.7,
+            "decode_tps": 115.8,
+            "decode_source": "upstream_timings",
+            "samples": 2
+          },
+          "5k": {
+            "elapsed_s": 3.87,
+            "prompt_tokens": 5562.0,
+            "completion_tokens": 200.0,
+            "prefill_tps": 638.0,
+            "decode_tps": 100.05,
+            "decode_source": "upstream_timings",
+            "samples": 2
+          },
+          "15k": {
+            "elapsed_s": 10.35,
+            "prompt_tokens": 16672.0,
+            "completion_tokens": 200.0,
+            "prefill_tps": 397.35,
+            "decode_tps": 72.05,
+            "decode_source": "upstream_timings",
+            "samples": 2
+          }
+        },
+        "by_concurrency": {
+          "x2_light_mid": {
+            "decode_tps": 77.7,
+            "factor": 0.777
+          },
+          "x3_plus_gptoss": {
+            "decode_tps": 49.6,
+            "factor": 0.496
+          },
+          "x4_plus_flash": {
+            "decode_tps": 53.7,
+            "factor": 0.537
+          }
+        },
+        "decode_source": "upstream_timings",
+        "score": 1.0
+      },
+      "latency": {
+        "ttft_ms": 42.9,
+        "ttft_p95_ms": 85.8,
+        "e2e_short_ms": 169.6,
+        "e2e_blocking_ms": 121.3,
+        "completion_tokens": 9,
+        "samples": 5,
+        "concurrency": {
+          "light+mid": {
+            "ttft_ms": 85.5,
+            "e2e_ms": 554.1
+          }
+        },
+        "index_ms": 93.6,
+        "score": 0.9761
+      },
+      "quality": {
+        "score": 0.7458,
+        "by_task": {
+          "contest": {
+            "accuracy": 0.72,
+            "correct": 36,
+            "total": 50,
+            "errors": 0
+          },
+          "code": {
+            "accuracy": 0.84,
+            "correct": 42,
+            "total": 50,
+            "errors": 0
+          },
+          "agent_text": {
+            "accuracy": 0.76,
+            "correct": 38,
+            "total": 50,
+            "errors": 0
+          },
+          "agent_ocr": {
+            "accuracy": null,
+            "correct": 0,
+            "total": 0,
+            "errors": 0,
+            "skipped": true,
+            "reason": "capability vision=false"
+          }
+        },
+        "task_accuracy": {
+          "contest": 0.72,
+          "code": 0.84,
+          "agent_text": 0.76,
+          "agent_ocr": null
+        },
+        "objective_accuracy": 0.7,
+        "objective_correct": 21,
+        "objective_total": 30,
+        "by_category": {
+          "math": 0.667,
+          "reas": 1.0,
+          "logic": 0.6,
+          "fact": 0.667,
+          "code": 0.4,
+          "instr": 1.0
+        },
+        "judge_norm": 0.8833,
+        "judge_dims": {
+          "correct": 5.0,
+          "complete": 3.75,
+          "clarity": 4.5
+        }
+      },
+      "memory": {
+        "weights_bytes": 2497281312,
+        "listener_rss_bytes": 19247726592,
+        "kv_bytes_per_token": 147456,
+        "kv_at_ctx_bytes": 4831838208,
+        "footprint_bytes": 19247726592,
+        "footprint_theoretical_bytes": 7329119520,
+        "footprint_basis": "rss (native llama-server, KV included)",
+        "arch": {
+          "layers": 36,
+          "kv_heads": 8,
+          "head_dim": 128
+        },
+        "measurement_note": "llama-server RSS 已含 KV/compute/prompt cache，直接用 max(weights, rss)；gmlx 权重走 Metal 缓冲、Ollama 权重在 runner 子进程，监听进程 RSS 会低估，故用 max(weights, rss+kv)",
+        "score": 0.9446
+      },
+      "decision": {
+        "quality": 0.7458,
+        "speed": 1.0,
+        "latency": 0.9761,
+        "memory": 0.9446
+      }
+    }
+  }
+}
