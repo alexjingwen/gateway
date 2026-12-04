@@ -5831,6 +5831,7 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
         # body 里的私有字段在这里剥离，后续所有转发路径都用干净的 req。
         self._auto_urgent = _req_urgent_mark(self.headers, req)
         self._auto_cache_hint = None        # 每条请求重置：同连接复用 handler，别串味
+        self._auto_warm = None
         if self._auto_urgent:
             _strip_urgent_fields(req)
             if body_bytes:
