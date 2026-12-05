@@ -6353,6 +6353,7 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
         url = f"{upstream_host}{self.path}"
         stream = bool(original_req and original_req.get("stream", False)) if original_req else False
         _up_attempts = 0    # 上游连接尝试总数（模型降级 × 每轮连接重试）；0 = 未走到上游
+        _reasoning_retry = False  # 推理空正文重发过（reasoning 预算耗尽兜底）
 
         # ========= 流式请求索取 usage（配额记账精度，默认关闭） =========
         # Ollama / llama-server / mlx_vlm 的 SSE 默认**不带 usage**，网关只能估算；而旧的
@@ -6930,6 +6931,8 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                             _rreq = dict(original_req)
                             _rreq["max_tokens"] = _new_mt
                             _rbody = json.dumps(_rreq, ensure_ascii=False).encode("utf-8")
+                            _up_attempts += 1          # 这是一次真实的上游发送：计入尝试总数
+                            _reasoning_retry = True    # 并单独立标：与连接抖动区分开
                             try:
                                 _r = urllib.request.Request(
                                     url, data=_rbody, method=method, headers=upstream_headers)
@@ -7130,6 +7133,9 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
             # 之前这类成本被静默吸收（账本只看 elapsed 无法区分"慢"和"重试过"），
             # 是在线质量修正 / bandit reward 的数据盲区（2026-12-05 精读 ADP-HT 后补）。
             "up_attempts": _up_attempts or None,
+            # 推理空正文重发：reasoning 预算耗尽后 max_tokens×4 重发一次的成本标记
+            # （elapsed 会翻倍但状态仍是 200，没有这个标记就无法与"真慢"区分）
+            "reasoning_retry": _reasoning_retry or None,
         }
         _hint = getattr(self, "_auto_cache_hint", None)
         if _hint:

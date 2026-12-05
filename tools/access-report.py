@@ -148,6 +148,9 @@ def summarize(recs: list[dict], spec: dict, top: int) -> dict:
         cache_n = sum(1 for r in rs if (r.get("cache_hit_tokens") or 0) > 0)
         cache_tok = sum(int(r.get("cache_hit_tokens") or 0) for r in rs)
         cache_saved = sum(float(r.get("cache_saved_s") or 0) for r in rs)
+        # 上游成本可见性（v2 新字段）：连接重试与推理重发的次数
+        up_retries = sum(1 for r in rs if (r.get("up_attempts") or 1) > 1)
+        resends = sum(1 for r in rs if r.get("reasoning_retry"))
         ptok = [int(r.get("prompt_tokens") or 0) for r in rs]
         ctok = [int(r.get("completion_tokens") or 0) for r in rs]
         rows.append({
@@ -167,6 +170,8 @@ def summarize(recs: list[dict], spec: dict, top: int) -> dict:
             "cache_hit_rate": round(cache_n / n, 4) if n else None,
             "cache_hit_tokens": cache_tok,
             "cache_saved_s": round(cache_saved, 1),
+            "up_retries": up_retries,
+            "reasoning_resends": resends,
             "routes": dict(Counter(r.get("route") or "v1" for r in rs)),
             "spec": spec.get(model),
         })
@@ -240,6 +245,17 @@ def print_report(agg: dict, files: list[str], days: int | None) -> None:
     print(f"\n路由：{agg['routes']}")
     if agg["switch"]:
         print(f"auto 降级：{agg['switch']}")
+    _ret = [(r["model"], r["up_retries"], r["reasoning_resends"])
+            for r in agg["models"] if r.get("up_retries") or r.get("reasoning_resends")]
+    if _ret:
+        print("上游成本标记：")
+        for m, ur, rs_ in _ret:
+            parts = []
+            if ur:
+                parts.append(f"连接重试×{ur}")
+            if rs_:
+                parts.append(f"推理重发×{rs_}")
+            print(f"  {m[:28]:29s} {'，'.join(parts)}")
     print(f"状态码：{agg['status']}")
     if agg["tasks"]:
         print("\n任务族 → 主选模型（auto 决策里的任务族）")

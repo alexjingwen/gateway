@@ -118,6 +118,19 @@ def test_add_arm_runtime():
     print("PASS add_arm_runtime")
 
 
+def test_cost_meta_persist():
+    r = LinUCBRouter(arms=["a", "b"], d=2, alpha=0.5, decay=0.98)
+    r.set_cost_quantile("a", q_cost=0.95, scale=120.0)   # ADP-HT 式尾部成本
+    with tempfile.TemporaryDirectory() as td:
+        p = os.path.join(td, "state.json")
+        r.save_state(p)
+        r2 = LinUCBRouter.load_state(p)
+        cm = getattr(r2, "_cost_meta", {})
+        assert cm.get("a") == {"q_cost": 0.95, "scale": 120.0}, \
+            "cost_meta 应随状态持久化（此前遗漏，重启即丢）"
+    print("PASS cost_meta_persist")
+
+
 if __name__ == "__main__":
     test_cold_start_symmetry()
     test_update_prefers_good_arm()
@@ -127,4 +140,5 @@ if __name__ == "__main__":
     test_composite_reward_bounds()
     test_off_policy_weight()
     test_add_arm_runtime()
-    print("\n8/8 全绿")
+    test_cost_meta_persist()
+    print("\n9/9 全绿")

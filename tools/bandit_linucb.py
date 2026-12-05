@@ -234,6 +234,7 @@ class LinUCBRouter:
             "arms": {a: {"ainv": self._ainv[a], "b": self._b[a],
                          "pulls": self._pulls.get(a, 0)}
                      for a in self._ainv},
+            "cost_meta": getattr(self, "_cost_meta", {}),
             "saved_at": time.time(),
         }
         tmp = path + ".tmp"
@@ -250,6 +251,8 @@ class LinUCBRouter:
             r._ainv[a] = data["ainv"]
             r._b[a] = data["b"]
             r._pulls[a] = data.get("pulls", 0)
+        if st.get("cost_meta"):
+            r._cost_meta = st["cost_meta"]
         return r
 
     # ---- 内部 ----

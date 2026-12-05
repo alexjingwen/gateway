@@ -2463,7 +2463,7 @@ cd ~/gateway-repo && git init -b main && git add -A && git commit -m baseline
 | 文件 | 作用 | 论文依据 |
 |---|---|---|
 | `tools/bandit_linucb.py` | 纯 Python dLinUCB（折扣 LinUCB）， Sherman-Morrison 增量逆、伪观测 warm-start、off-policy 权重、状态 JSON 持久化、运行时加 arm | Li et al. WWW 2010（LinUCB）；OrcaRouter（arXiv:2605.30736，reward 公式与增量逆）；WISERouter（arXiv:2607.23765，离线+在线两段式协议与 O(√T) 遗憾界）；ADP-HT（arXiv:2611.05835，尾部成本）；Mahoraga（github:pockanoodles/Mahoraga，decay=0.98、均值初始化、inject_pseudo_obs←PILOT EMNLP 2025） |
-| `tools/routability-audit.py` | RAP 式可路由性审计：按 (task, model) 聚合账本 v2 分数，tied-best 分析，输出 ROUTABLE / PARTIALLY / NOT_ROUTABLE 裁定 | RAP / RouteabilityBench（arXiv:2611.34825，NeurIPS 2026）：通用路由增强常不敌单一最佳模型，路由收益必须附带可路由性诊断 |
+| `tools/routability_audit.py` | RAP 式可路由性审计：按 (task, model) 聚合账本 v2 分数，tied-best 分析，输出 ROUTABLE / PARTIALLY / NOT_ROUTABLE 裁定 | RAP / RouteabilityBench（arXiv:2611.34825，NeurIPS 2026）：通用路由增强常不敌单一最佳模型，路由收益必须附带可路由性诊断 |
 | `tests/test_bandit_linucb.py` | 8 项断言：对称冷启动、收敛、warm-start、折扣遗忘、持久化往返、reward 边界、off-policy、运行时加 arm | — |
 
 ### 当前裁定（真实账本，74 条 v2 记录）
@@ -2499,8 +2499,11 @@ task 内恒定（0.84），候选池无差异 → bandit 上线无收益预期�
 ### 变更记录补充（2026-12-05 精读轮）
 
 - 账本 v2 新增 `up_attempts` 字段（上游连接尝试总数，覆盖连接重试与 auto 降级换模）
-- 新增 `tools/bandit_linucb.py`（dLinUCB 算法件，未接线）与 `tools/routability-audit.py`（RAP 审计）
-- 新增 `tests/test_bandit_linucb.py`（8 项断言）
+- 账本 v2 新增 `reasoning_retry` 字段：推理空正文重发（max_tokens×4 兜底）此前完全
+  不可见——账本只看到一条慢请求；access-report 已支持按模型统计两类重试
+- 新增 `tools/bandit_linucb.py`（dLinUCB 算法件，未接线）与 `tools/routability_audit.py`（RAP 审计）
+- 新增 `tests/test_bandit_linucb.py`（9 项断言）与 `tests/test_routability_audit.py`（5 项断言）
+- `bandit_linucb` 的 `save_state/load_state` 补齐 `cost_meta` 持久化（此前重启即丢）
 
 ---
 
