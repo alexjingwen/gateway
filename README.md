@@ -2453,6 +2453,57 @@ cd ~/gateway-repo && git init -b main && git add -A && git commit -m baseline
 
 ---
 
+## 模型路由 bandit：论文依据与算法件（2026-12-05 精读落地）
+
+为 auto 路由的 bandit 化做的前置工作——先引入经过论文验证的算法件与审计工具，
+**是否接线到网关由审计裁定，不拍脑袋**。
+
+### 新增文件
+
+| 文件 | 作用 | 论文依据 |
+|---|---|---|
+| `tools/bandit_linucb.py` | 纯 Python dLinUCB（折扣 LinUCB）， Sherman-Morrison 增量逆、伪观测 warm-start、off-policy 权重、状态 JSON 持久化、运行时加 arm | Li et al. WWW 2010（LinUCB）；OrcaRouter（arXiv:2605.30736，reward 公式与增量逆）；WISERouter（arXiv:2607.23765，离线+在线两段式协议与 O(√T) 遗憾界）；ADP-HT（arXiv:2611.05835，尾部成本）；Mahoraga（github:pockanoodles/Mahoraga，decay=0.98、均值初始化、inject_pseudo_obs←PILOT EMNLP 2025） |
+| `tools/routability-audit.py` | RAP 式可路由性审计：按 (task, model) 聚合账本 v2 分数，tied-best 分析，输出 ROUTABLE / PARTIALLY / NOT_ROUTABLE 裁定 | RAP / RouteabilityBench（arXiv:2611.34825，NeurIPS 2026）：通用路由增强常不敌单一最佳模型，路由收益必须附带可路由性诊断 |
+| `tests/test_bandit_linucb.py` | 8 项断言：对称冷启动、收敛、warm-start、折扣遗忘、持久化往返、reward 边界、off-policy、运行时加 arm | — |
+
+### 当前裁定（真实账本，74 条 v2 记录）
+
+**NOT_ROUTABLE**：contest 类 74 条中 gpt-oss:20b 占 71，且 quality 分数在同类
+task 内恒定（0.84），候选池无差异 → bandit 上线无收益预期。行动项：
+1. 先让更多候选模型接 auto 流量积累样本（解除单模型主导）；
+2. quality 打分公式需引入 per-request 区分度（目前同类 task 恒定，无信息量）；
+3. 裁定变为 ROUTABLE/PARTIALLY 后，再经审批把 `bandit_linucb.LinUCBRouter`
+   接入 auto 决策，并用 `inject_pseudo_obs` 从 usage.jsonl 做 warm-start。
+
+### 逐项验证结论（2026-12-05 下午，真实账本数据）
+
+| 候选改进 | 验证方法 | 结论 |
+|---|---|---|
+| dLinUCB 接入 auto 决策 | 账本 74 条回放 + 可路由性审计 | **不接**：NOT_ROUTABLE（gpt-oss 71/74 主导），bandit 无收益预期；模块保留待裁定转绿 |
+| quality 打分加 per-request 区分度 | 排查打分链路 + 失败信号分布 | **不做**：quality 源自 model-spec 静态 by_task 正确率（设计使然）；账本 74 条全 200、无失败/重试信号可学，伪造抖动=加噪声 |
+| 运行时 Welford 漂移检测（Mahoraga 式） | contest 耗时按天/时间序聚合 | **不做**：慢请求仅 2/74 孤立点（噪声非漂移），账本上线仅数小时无漂移事件；access-report 静态比对已覆盖 |
+| **账本补 `up_attempts` 字段** | 排查 `_proxy` 重试/降级路径 | **已接入**：连接级重试（attempt=1 成功）此前完全不可见——账本只看 elapsed 无法区分"慢"和"重试过"，是任何在线质量修正/bandit reward 的数据盲区（ADP-HT 启发） |
+
+`up_attempts` 说明：`_proxy` 内累计上游连接尝试总数（auto 降级换模 × 每轮连接重试），
+`>1` 即发生过重试/降级；未走到上游的路径写 `null`（老行为不变）。纯加法改动，
+重启网关后生效。
+
+### 论文清单（PDF 存于 WorkBuddy 工作区 papers-llm-routing/）
+
+- **RAP**（arXiv:2611.34825）：先审计可路由性，再谈路由收益
+- **WISERouter**（arXiv:2607.23765）：约束上下文 bandit，ε-first 探索 + ALP 预算分配
+- **ADP-HT**（arXiv:2611.05835）：尾部成本分位数估计，紧预算下任务完成数翻倍
+- **OrcaRouter**（arXiv:2605.30736）：生产 LinUCB，40 维词法 + MiniLM 嵌入，reward = 质量−成本−延迟−罚分
+- 参考：UniScale（2605.30898）、MetaRouter（2606.06178）、CoordRoute（2611.34161）、EWC-IA³（2612.04849，PEFT 遗忘几何，供 florr LoRA 线参考）
+
+### 变更记录补充（2026-12-05 精读轮）
+
+- 账本 v2 新增 `up_attempts` 字段（上游连接尝试总数，覆盖连接重试与 auto 降级换模）
+- 新增 `tools/bandit_linucb.py`（dLinUCB 算法件，未接线）与 `tools/routability-audit.py`（RAP 审计）
+- 新增 `tests/test_bandit_linucb.py`（8 项断言）
+
+---
+
 ## 仓库来源 / Provenance
 
 本仓库（**gateway**）由 `auto-florr` 仓库中的 `ollama-token-gateway/` 目录迁移而来（2026-10-14），即原项目中寄存的「openaiGateway」代码——一个 OpenAI 兼容的 token 网关，监听 `:3000` 做配额/限流，配套 `mem-guard.mjs` 设备内存守卫。

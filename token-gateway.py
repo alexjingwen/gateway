@@ -6352,6 +6352,7 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
         upstream_host = upstream_host or self._resolve_upstream(model, self.path)
         url = f"{upstream_host}{self.path}"
         stream = bool(original_req and original_req.get("stream", False)) if original_req else False
+        _up_attempts = 0    # 上游连接尝试总数（模型降级 × 每轮连接重试）；0 = 未走到上游
 
         # ========= 流式请求索取 usage（配额记账精度，默认关闭） =========
         # Ollama / llama-server / mlx_vlm 的 SSE 默认**不带 usage**，网关只能估算；而旧的
@@ -6622,6 +6623,8 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                         time.sleep(1)
                         continue
                     break
+
+            _up_attempts += attempt + 1   # 连接重试可见性：本轮实际尝试数（成功/HTTP错/超时都会走这）
 
             if resp is not None:
                 # 成功一次即解除熔断（同一模型下次还能被选）
@@ -7123,6 +7126,10 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
             "why": _dec.get("why"),
             "switched_from": _dec.get("switched_from"),
             "switch_reason": _dec.get("switch_reason"),
+            # 上游连接尝试数：>1 即发生过连接级重试（Ollama 抖动）或 auto 降级换模。
+            # 之前这类成本被静默吸收（账本只看 elapsed 无法区分"慢"和"重试过"），
+            # 是在线质量修正 / bandit reward 的数据盲区（2026-12-05 精读 ADP-HT 后补）。
+            "up_attempts": _up_attempts or None,
         }
         _hint = getattr(self, "_auto_cache_hint", None)
         if _hint:
