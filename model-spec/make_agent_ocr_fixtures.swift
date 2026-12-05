@@ -400,4 +400,210 @@ redDots("ocr09_count.png", count: 3)
 arrowRight("ocr10_arrow.png")
 coords("ocr11_coords.png")
 table("ocr12_table.png")
+// ================= 25-48：精确读数 =================
+// 这一批针对"读得准"而不是"看得见"：小数位、千分位、负号、单位、
+// 多列定位、前导零、相似数字干扰。全部用等宽字体，避免字形粘连。
+
+func plainMono(_ name: String, _ s: String, size: CGFloat, color: CGColor = black,
+               fontName: String = "Menlo-Bold") {
+    let ctx = newCtx()
+    drawCentered(ctx, s, cx: CGFloat(W) / 2, baselineY: 180, f: font(fontName, size), color: color)
+    save(ctx, name)
+}
+
+// 多列表格：header + rows，用于"第几行第几列"这类定位题
+func gridTable(_ name: String, _ header: [String], _ rows: [[String]],
+               bodySize: CGFloat = 40) {
+    let ctx = newCtx()
+    let cols = header.count
+    let left: CGFloat = 70
+    let colW = (CGFloat(W) - 2 * left) / CGFloat(cols)
+    let top: CGFloat = 395
+    let rowH: CGFloat = 82
+
+    for (c, t) in header.enumerated() {
+        draw(ctx, t, x: left + CGFloat(c) * colW + 14, baselineY: top,
+             f: font("Helvetica-Bold", 30), color: grey)
+    }
+    ctx.setStrokeColor(CGColor(red: 0.75, green: 0.75, blue: 0.78, alpha: 1))
+    ctx.setLineWidth(2)
+    ctx.move(to: CGPoint(x: left, y: top - 18))
+    ctx.addLine(to: CGPoint(x: CGFloat(W) - left, y: top - 18))
+    ctx.strokePath()
+
+    for (r, row) in rows.enumerated() {
+        let base = top - 30 - CGFloat(r + 1) * rowH + 20
+        for (c, t) in row.enumerated() {
+            draw(ctx, t, x: left + CGFloat(c) * colW + 14, baselineY: base,
+                 f: font("Menlo-Regular", bodySize), color: black)
+        }
+        ctx.move(to: CGPoint(x: left, y: base - 22))
+        ctx.addLine(to: CGPoint(x: CGFloat(W) - left, y: base - 22))
+        ctx.strokePath()
+    }
+    save(ctx, name)
+}
+
+// 带标签的输入框/字段：标签在上，值在下
+func fieldValue(_ name: String, _ label: String, _ value: String, placeholder: Bool = false) {
+    let ctx = newCtx()
+    draw(ctx, label, x: 120, baselineY: 300, f: font("Helvetica-Bold", 28), color: grey)
+    let r = CGRect(x: 116, y: 150, width: 568, height: 84)
+    ctx.addPath(CGPath(roundedRect: r, cornerWidth: 10, cornerHeight: 10, transform: nil))
+    ctx.setStrokeColor(CGColor(red: 0.60, green: 0.62, blue: 0.68, alpha: 1))
+    ctx.setLineWidth(3)
+    ctx.strokePath()
+    draw(ctx, value, x: 136, baselineY: 202,
+         f: font(placeholder ? "Helvetica-Oblique" : "Menlo-Regular", 38),
+         color: placeholder ? grey : black)
+    save(ctx, name)
+}
+
+// 复选框列表（第 which 项勾选，1 起）
+func checkboxList(_ name: String, _ items: [String], which: Int) {
+    let ctx = newCtx()
+    for (i, t) in items.enumerated() {
+        let cy = 330 - CGFloat(i) * 92
+        let box = CGRect(x: 150, y: cy - 26, width: 52, height: 52)
+        ctx.addPath(CGPath(roundedRect: box, cornerWidth: 8, cornerHeight: 8, transform: nil))
+        ctx.setStrokeColor(grey)
+        ctx.setLineWidth(3)
+        ctx.strokePath()
+        if i + 1 == which {
+            ctx.addPath(CGPath(roundedRect: box, cornerWidth: 8, cornerHeight: 8, transform: nil))
+            ctx.setFillColor(blue)
+            ctx.fillPath()
+            draw(ctx, "✓", x: 158, baselineY: cy - 2, f: font("Helvetica-Bold", 46), color: white)
+        }
+        draw(ctx, t, x: 230, baselineY: cy - 4, f: font("Helvetica", 40), color: black)
+    }
+    save(ctx, name)
+}
+
+// 购物车徽标：图标 + 角标数字
+func cartBadge(_ name: String, _ n: String) {
+    let ctx = newCtx()
+    ctx.setStrokeColor(black)
+    ctx.setLineWidth(6)
+    ctx.move(to: CGPoint(x: 300, y: 300))
+    ctx.addLine(to: CGPoint(x: 340, y: 300))
+    ctx.addLine(to: CGPoint(x: 375, y: 200))
+    ctx.addLine(to: CGPoint(x: 500, y: 200))
+    ctx.strokePath()
+    ctx.setFillColor(red)
+    ctx.addEllipse(in: CGRect(x: 380, y: 162, width: 26, height: 26))
+    ctx.fillPath()
+    ctx.addEllipse(in: CGRect(x: 470, y: 162, width: 26, height: 26))
+    ctx.fillPath()
+    ctx.setFillColor(red)
+    ctx.addEllipse(in: CGRect(x: 470, y: 272, width: 78, height: 78))
+    ctx.fillPath()
+    drawCentered(ctx, n, cx: 509, baselineY: 303, f: font("Helvetica-Bold", 40), color: white)
+    save(ctx, name)
+}
+
+// 折线图：最高点带标注
+func lineChartPeak(_ name: String, _ peak: String) {
+    let ctx = newCtx()
+    let pts: [(CGFloat, CGFloat)] = [(120, 150), (220, 210), (320, 260), (420, 330), (520, 300), (620, 240)]
+    ctx.setStrokeColor(blue)
+    ctx.setLineWidth(5)
+    ctx.move(to: CGPoint(x: pts[0].0, y: pts[0].1))
+    for p in pts.dropFirst() {
+        ctx.addLine(to: CGPoint(x: p.0, y: p.1))
+    }
+    ctx.strokePath()
+    ctx.setFillColor(blue)
+    for p in pts {
+        ctx.addEllipse(in: CGRect(x: p.0 - 7, y: p.1 - 7, width: 14, height: 14))
+        ctx.fillPath()
+    }
+    // 最高点是第 4 个点 (420, 330)
+    ctx.setStrokeColor(red)
+    ctx.setLineWidth(3)
+    ctx.move(to: CGPoint(x: 420, y: 340))
+    ctx.addLine(to: CGPoint(x: 420, y: 400))
+    ctx.strokePath()
+    drawCentered(ctx, peak, cx: 445, baselineY: 415, f: font("Menlo-Bold", 42), color: red)
+    save(ctx, name)
+}
+
+// Y 轴刻度：只画刻度和数字，问最大刻度
+func yAxisTicks(_ name: String) {
+    let ctx = newCtx()
+    ctx.setStrokeColor(black)
+    ctx.setLineWidth(4)
+    ctx.move(to: CGPoint(x: 240, y: 90))
+    ctx.addLine(to: CGPoint(x: 240, y: 380))
+    ctx.strokePath()
+    let vals = ["20", "40", "60", "80"]
+    for (i, v) in vals.enumerated() {
+        let y = 130 + CGFloat(i) * 75
+        ctx.move(to: CGPoint(x: 220, y: y))
+        ctx.addLine(to: CGPoint(x: 262, y: y))
+        ctx.strokePath()
+        draw(ctx, v, x: 130, baselineY: y - 12, f: font("Menlo-Regular", 40), color: black)
+    }
+    save(ctx, name)
+}
+
+// 包围盒：矩形 + 坐标标注，问宽度
+func bbox(_ name: String) {
+    let ctx = newCtx()
+    // 画布坐标与图像坐标同向（左下为原点），标注值按页面坐标写
+    let r = CGRect(x: 320, y: CGFloat(H) - 240, width: 160, height: 120)
+    ctx.setStrokeColor(red)
+    ctx.setLineWidth(5)
+    ctx.stroke(r)
+    draw(ctx, "(320,120)", x: 300, baselineY: CGFloat(H) - 90, f: font("Menlo-Regular", 28), color: red)
+    draw(ctx, "(480,240)", x: 492, baselineY: CGFloat(H) - 258, f: font("Menlo-Regular", 28), color: red)
+    drawCentered(ctx, "element bounding box", cx: CGFloat(W) / 2, baselineY: 400,
+                 f: font("Helvetica", 26), color: grey)
+    save(ctx, name)
+}
+
+// 条码：竖条 + 下方编号
+func barcode(_ name: String, _ code: String) {
+    let ctx = newCtx()
+    var x: CGFloat = 130
+    let widths: [CGFloat] = [4, 2, 6, 2, 4, 8, 2, 4, 2, 6, 4, 2, 8, 2, 4, 2, 6, 4, 2, 4, 8, 2]
+    for (i, w) in widths.enumerated() {
+        ctx.setFillColor(i % 2 == 0 ? black : CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        ctx.fill(CGRect(x: x, y: 170, width: w, height: 170))
+        x += w + 3
+    }
+    drawCentered(ctx, code, cx: CGFloat(W) / 2, baselineY: 130,
+                 f: font("Menlo-Bold", 44), color: black)
+    save(ctx, name)
+}
+
+plainMono("ocr25_money_decimal.png", "$1,234.56", size: 92)
+plainMono("ocr26_neg_number.png", "x = -42", size: 96)
+plainMono("ocr27_percent.png", "87.5%", size: 104)
+plainMono("ocr28_timestamp.png", "09:05", size: 110)
+plainMono("ocr29_fraction.png", "3/16", size: 120)
+gridTable("ocr30_near_numbers.png", ["Order", "Date"],
+          [["A-118", "1998-04-01"],
+           ["B-207", "1989-04-01"],
+           ["C-334", "1998-04-11"]], bodySize: 38)
+plainMono("ocr31_unit_weight.png", "12.5 kg", size: 96)
+plainMono("ocr32_money_neg.png", "¥-2,480.00", size: 86)
+gridTable("ocr33_grid_cell.png", ["Item", "Qty", "Price"],
+          [["A", "12", "3.50"], ["B", "7", "9.99"], ["C", "58", "12.00"]])
+plainMono("ocr34_version.png", "v2.10.3", size: 92)
+plainMono("ocr35_sci.png", "6.02e23", size: 100)
+plainMono("ocr36_phone.png", "(010) 6278-1234", size: 64)
+plainMono("ocr37_code.png", "A1B2-C3D4", size: 84)
+plainMono("ocr38_temp.png", "-3.5°C", size: 104)
+plainMono("ocr39_time_range.png", "22:45 – 23:59", size: 68)
+plainMono("ocr40_decimal_small.png", "0.0725", size: 104)
+bbox("ocr41_bbox.png")
+checkboxList("ocr42_checkbox_list.png", ["Auto-save", "Enable sync", "Show tips"], which: 2)
+fieldValue("ocr43_placeholder.png", "Order ID", "Search by order ID", placeholder: true)
+cartBadge("ocr44_cart_badge.png", "12")
+lineChartPeak("ocr45_line_peak.png", "68")
+yAxisTicks("ocr46_axis_max.png")
+plainMono("ocr47_euro.png", "€ 89,90", size: 96)
+barcode("ocr48_barcode.png", "8847291055")
+
 print("done")

@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-04T23:15:21",
+  "generated_at": "2026-12-05T00:08:05",
   "machine": {
     "host": "openmac-studio",
     "arch": "Apple M3 Ultra",
@@ -14,7 +14,10 @@
       "flash",
       "gptoss",
       "mid",
-      "light"
+      "light",
+      "gemma4",
+      "qwen38",
+      "qwen25vl"
     ]
   },
   "method": {
@@ -33,19 +36,26 @@
     },
     "quality_by_task": {
       "tasks": {
-        "contest": "竞赛解题：数学/信息学风格，程序化核对答案",
-        "code": "代码工程：语言语义、调试、复杂度、工具链",
-        "agent_text": "网页操控-文本接地：HTML/DOM/文字/浏览器 API，工具已把页面文本化，模型不接触像素",
-        "agent_ocr": "网页操控-视觉接地：从截图读取验证码/按钮/表单/数值，仅 vision=true 模型可测"
+        "contest": "竞赛解题：数学/信息学风格，100 题，程序化核对答案",
+        "code": "代码工程：语言语义/调试/复杂度/工具链，100 题",
+        "agent_text": "网页操控-文本接地：短问答题（API/DOM/几何）+ agent_instr 长上下文工具选择（指令在前、4 条英文注入在后、须调用正确工具），两类合并计分",
+        "agent_ocr": "网页操控-视觉接地：从截图读取验证码/按钮/表单/数值，48 题（其中 24 题为精确读数：小数位、负号、千分位、欧洲小数逗号、前导零、包围盒几何），仅 vision=true 模型可测"
       },
-      "per_task": 50,
-      "per_task_ocr": 24,
+      "per_task": 100,
+      "per_task_ocr": 48,
       "ocr_scope": "仅 capability.json 中 vision=true 的模型参与；其余记 null（N/A），不按 0 分计入",
       "score": "每族 = 该族客观题正确率（0~1）；agent_ocr 的 null 表示不具备视觉能力，而非 0 分",
-      "checker": "bench_quality.check + 结论行优先复核（task_check）；上游 500 重试 2 次，仍失败的样本不进分母",
-      "limitation": "agent_text 为结构化文本场景，非真实浏览器执行；agent_ocr 为合成截图，非真实站点；题目固定，存在过拟合风险，故只作为相对排序信号",
+      "checker": "短问答用 precise_check（结论行优先：模型写出'答案是 X'就只认 X，不给正文数字兜底；choice 需作答标记或选项复述检测；exact 带词边界，'不是 object' 不算对；contains 纯数字需独立出现，'150' 不命中 '1500'）；agent_instr 用 toolcall_ok（接受集内任一工具 + must 子串，无 tool_calls 时退一步接受内联 JSON 调用）；上游 500 重试 2 次，仍失败的样本不进分母",
+      "limitation": "agent_instr 的上下文约 9.4K 字符（生产实测约 16K token）、工具集 16 个（生产更大）、记忆条目为合成内容，未完全复现生产；短问答为结构化文本场景，非真实浏览器执行；agent_ocr 为合成截图；题目固定存在过拟合风险，故只作为相对排序信号",
       "thinking": "disabled",
-      "fixtures": "fixtures/agent_ocr/*.png 由 make_agent_ocr_fixtures.swift 可复现生成（800x450）"
+      "fixtures": "fixtures/agent_ocr/*.png 由 make_agent_ocr_fixtures.swift 可复现生成（800x450）",
+      "per_task_by_family": {
+        "contest": 100,
+        "code": 100,
+        "agent_text": 150
+      },
+      "per_task_agent_instr": 60,
+      "per_task_agent_text_short": 90
     },
     "memory": {
       "weights": "GGUF 文件字节 / Ollama /api/tags size（精确）",
@@ -163,38 +173,42 @@
       },
       "quality": {
         "score": 0.9167,
+        "score_source": "quality.json 0.75客观+0.25盲评",
         "by_task": {
           "contest": {
-            "accuracy": 0.8478,
-            "correct": 39,
-            "total": 46,
-            "errors": 4
+            "accuracy": 0.84,
+            "correct": 84,
+            "total": 100,
+            "errors": 0,
+            "skipped": false
           },
           "code": {
-            "accuracy": 0.96,
-            "correct": 48,
-            "total": 50,
-            "errors": 0
+            "accuracy": 0.98,
+            "correct": 98,
+            "total": 100,
+            "errors": 0,
+            "skipped": false
           },
           "agent_text": {
-            "accuracy": 0.96,
-            "correct": 48,
-            "total": 50,
-            "errors": 0
+            "accuracy": 0.92,
+            "correct": 138,
+            "total": 150,
+            "errors": 0,
+            "skipped": false
           },
           "agent_ocr": {
-            "accuracy": 0.9565,
-            "correct": 22,
-            "total": 23,
-            "errors": 1,
+            "accuracy": 0.9583,
+            "correct": 46,
+            "total": 48,
+            "errors": 0,
             "skipped": false
           }
         },
         "task_accuracy": {
-          "contest": 0.8478,
-          "code": 0.96,
-          "agent_text": 0.96,
-          "agent_ocr": 0.9565
+          "contest": 0.84,
+          "code": 0.98,
+          "agent_text": 0.92,
+          "agent_ocr": 0.9583
         },
         "objective_accuracy": 0.9,
         "objective_correct": 27,
@@ -212,7 +226,8 @@
           "correct": 5.0,
           "complete": 4.75,
           "clarity": 4.75
-        }
+        },
+        "by_task_source": "quality_tasks.json（2026-12-06T00:57:06 重测）"
       },
       "memory": {
         "weights_bytes": 112238658778,
@@ -333,24 +348,28 @@
       },
       "quality": {
         "score": 0.8208,
+        "score_source": "quality.json 0.75客观+0.25盲评",
         "by_task": {
           "contest": {
-            "accuracy": 0.84,
-            "correct": 42,
-            "total": 50,
-            "errors": 0
+            "accuracy": 0.95,
+            "correct": 95,
+            "total": 100,
+            "errors": 0,
+            "skipped": false
           },
           "code": {
-            "accuracy": 1.0,
-            "correct": 50,
-            "total": 50,
-            "errors": 0
+            "accuracy": 0.99,
+            "correct": 99,
+            "total": 100,
+            "errors": 0,
+            "skipped": false
           },
           "agent_text": {
-            "accuracy": 0.96,
-            "correct": 48,
-            "total": 50,
-            "errors": 0
+            "accuracy": 0.72,
+            "correct": 108,
+            "total": 150,
+            "errors": 0,
+            "skipped": false
           },
           "agent_ocr": {
             "accuracy": null,
@@ -362,9 +381,9 @@
           }
         },
         "task_accuracy": {
-          "contest": 0.84,
-          "code": 1.0,
-          "agent_text": 0.96,
+          "contest": 0.95,
+          "code": 0.99,
+          "agent_text": 0.72,
           "agent_ocr": null
         },
         "objective_accuracy": 0.9,
@@ -383,7 +402,8 @@
           "correct": 3.5,
           "complete": 3.0,
           "clarity": 2.25
-        }
+        },
+        "by_task_source": "quality_tasks.json（2026-12-06T00:57:06 重测）"
       },
       "memory": {
         "weights_bytes": 13793441566,
@@ -402,13 +422,13 @@
           "kv_bytes_per_token": 49152
         },
         "measurement_note": "llama-server RSS 已含 KV/compute/prompt cache，直接用 max(weights, rss)；gmlx 权重走 Metal 缓冲、Ollama 权重在 runner 子进程，监听进程 RSS 会低估，故用 max(weights, rss+kv)",
-        "score": 1.0
+        "score": 0.9029
       },
       "decision": {
         "quality": 0.8208,
         "speed": 0.5327,
         "latency": 0.9027,
-        "memory": 1.0
+        "memory": 0.9029
       }
     },
     "mid": {
@@ -511,24 +531,28 @@
       },
       "quality": {
         "score": 0.825,
+        "score_source": "quality.json 0.75客观+0.25盲评",
         "by_task": {
           "contest": {
             "accuracy": 0.66,
-            "correct": 33,
-            "total": 50,
-            "errors": 0
+            "correct": 66,
+            "total": 100,
+            "errors": 0,
+            "skipped": false
           },
           "code": {
-            "accuracy": 0.92,
-            "correct": 46,
-            "total": 50,
-            "errors": 0
+            "accuracy": 0.88,
+            "correct": 88,
+            "total": 100,
+            "errors": 0,
+            "skipped": false
           },
           "agent_text": {
-            "accuracy": 0.68,
-            "correct": 34,
-            "total": 50,
-            "errors": 0
+            "accuracy": 0.76,
+            "correct": 114,
+            "total": 150,
+            "errors": 0,
+            "skipped": false
           },
           "agent_ocr": {
             "accuracy": null,
@@ -541,8 +565,8 @@
         },
         "task_accuracy": {
           "contest": 0.66,
-          "code": 0.92,
-          "agent_text": 0.68,
+          "code": 0.88,
+          "agent_text": 0.76,
           "agent_ocr": null
         },
         "objective_accuracy": 0.8,
@@ -561,7 +585,8 @@
           "correct": 4.75,
           "complete": 4.0,
           "clarity": 4.75
-        }
+        },
+        "by_task_source": "quality_tasks.json（2026-12-06T00:57:06 重测）"
       },
       "memory": {
         "weights_bytes": 18556686912,
@@ -577,13 +602,13 @@
           "head_dim": 128
         },
         "measurement_note": "llama-server RSS 已含 KV/compute/prompt cache，直接用 max(weights, rss)；gmlx 权重走 Metal 缓冲、Ollama 权重在 runner 子进程，监听进程 RSS 会低估，故用 max(weights, rss+kv)",
-        "score": 0.9516
+        "score": 0.8592
       },
       "decision": {
         "quality": 0.825,
         "speed": 0.7866,
         "latency": 1.0,
-        "memory": 0.9516
+        "memory": 0.8592
       }
     },
     "light": {
@@ -686,24 +711,28 @@
       },
       "quality": {
         "score": 0.7458,
+        "score_source": "quality.json 0.75客观+0.25盲评",
         "by_task": {
           "contest": {
-            "accuracy": 0.72,
-            "correct": 36,
-            "total": 50,
-            "errors": 0
+            "accuracy": 0.8,
+            "correct": 80,
+            "total": 100,
+            "errors": 0,
+            "skipped": false
           },
           "code": {
             "accuracy": 0.84,
-            "correct": 42,
-            "total": 50,
-            "errors": 0
+            "correct": 84,
+            "total": 100,
+            "errors": 0,
+            "skipped": false
           },
           "agent_text": {
-            "accuracy": 0.76,
-            "correct": 38,
-            "total": 50,
-            "errors": 0
+            "accuracy": 0.7667,
+            "correct": 115,
+            "total": 150,
+            "errors": 0,
+            "skipped": false
           },
           "agent_ocr": {
             "accuracy": null,
@@ -715,9 +744,9 @@
           }
         },
         "task_accuracy": {
-          "contest": 0.72,
+          "contest": 0.8,
           "code": 0.84,
-          "agent_text": 0.76,
+          "agent_text": 0.7667,
           "agent_ocr": null
         },
         "objective_accuracy": 0.7,
@@ -736,7 +765,8 @@
           "correct": 5.0,
           "complete": 3.75,
           "clarity": 4.5
-        }
+        },
+        "by_task_source": "quality_tasks.json（2026-12-06T00:57:06 重测）"
       },
       "memory": {
         "weights_bytes": 2497281312,
@@ -752,14 +782,237 @@
           "head_dim": 128
         },
         "measurement_note": "llama-server RSS 已含 KV/compute/prompt cache，直接用 max(weights, rss)；gmlx 权重走 Metal 缓冲、Ollama 权重在 runner 子进程，监听进程 RSS 会低估，故用 max(weights, rss+kv)",
-        "score": 0.9446
+        "score": 0.8528
       },
       "decision": {
         "quality": 0.7458,
         "speed": 1.0,
         "latency": 0.9761,
-        "memory": 0.9446
+        "memory": 0.8528
+      }
+    },
+    "gemma4": {
+      "id": "gemma4:latest",
+      "label": "Gemma4 8B Q4_K_M (vision+audio)",
+      "endpoint": {
+        "host": "http://127.0.0.1:11434",
+        "lane": "gemma4",
+        "via_gateway_model": "gemma4:latest"
+      },
+      "params_b": 8,
+      "quant": "Q4_K_M",
+      "ctx_max": 131072,
+      "note": "Ollama；caps=completion/vision/audio；131072 ctx",
+      "capabilities": {
+        "id": "gemma4:latest",
+        "modality": "image+text",
+        "vision": true,
+        "tools": false,
+        "evidence": {
+          "vision": "Ollama /api/show capabilities=['completion', 'vision', 'audio']",
+          "tools": "Ollama /api/show capabilities=['completion', 'vision', 'audio']"
+        }
+      },
+      "speed": {
+        "decode_5k_tps": 0,
+        "prefill_5k_tps": null,
+        "prefill_ms_per_token": null,
+        "service_time_s": null,
+        "by_prompt_size": {},
+        "by_concurrency": {},
+        "decode_source": null,
+        "score": 0.0
+      },
+      "latency": {
+        "concurrency": {},
+        "score": null
+      },
+      "quality": {
+        "score": null,
+        "score_source": "缺失",
+        "by_task": {},
+        "task_accuracy": {},
+        "objective_accuracy": null,
+        "objective_correct": null,
+        "objective_total": null,
+        "by_category": null,
+        "judge_norm": null,
+        "judge_dims": null
+      },
+      "memory": {
+        "weights_bytes": 9608350398,
+        "listener_rss_bytes": 35471360,
+        "kv_bytes_per_token": 172032,
+        "kv_at_ctx_bytes": 22548578304,
+        "footprint_bytes": 22584049664,
+        "footprint_theoretical_bytes": 32156928702,
+        "footprint_basis": "max(weights, rss + kv)",
+        "arch": {
+          "gemma4.attention.head_count_kv": 2,
+          "gemma4.attention.key_length": 512,
+          "gemma4.attention.key_length_swa": 256,
+          "gemma4.audio.block_count": 12,
+          "gemma4.block_count": 42,
+          "gemma4.context_length": 131072,
+          "gemma4.vision.block_count": 16,
+          "kv_bytes_per_token": 172032
+        },
+        "measurement_note": "llama-server RSS 已含 KV/compute/prompt cache，直接用 max(weights, rss)；gmlx 权重走 Metal 缓冲、Ollama 权重在 runner 子进程，监听进程 RSS 会低估，故用 max(weights, rss+kv)",
+        "score": 0.8222
+      },
+      "decision": {
+        "quality": null,
+        "speed": 0.0,
+        "latency": null,
+        "memory": 0.8222
+      }
+    },
+    "qwen38": {
+      "id": "qwen3.8:27b",
+      "label": "Qwen3.8-27B Q4_K_M (vision+tools)",
+      "endpoint": {
+        "host": "http://127.0.0.1:11434",
+        "lane": "qwen38",
+        "via_gateway_model": "qwen3.8:27b"
+      },
+      "params_b": 27.3,
+      "quant": "Q4_K_M",
+      "ctx_max": 262144,
+      "note": "Ollama；caps=completion/vision/tools/thinking；262144 ctx",
+      "capabilities": {
+        "id": "qwen3.8:27b",
+        "modality": "image+text",
+        "vision": true,
+        "tools": true,
+        "evidence": {
+          "vision": "Ollama /api/show capabilities=['completion', 'vision', 'tools', 'thinking']",
+          "tools": "Ollama /api/show capabilities=['completion', 'vision', 'tools', 'thinking']"
+        }
+      },
+      "speed": {
+        "decode_5k_tps": 0,
+        "prefill_5k_tps": null,
+        "prefill_ms_per_token": null,
+        "service_time_s": null,
+        "by_prompt_size": {},
+        "by_concurrency": {},
+        "decode_source": null,
+        "score": 0.0
+      },
+      "latency": {
+        "concurrency": {},
+        "score": null
+      },
+      "quality": {
+        "score": null,
+        "score_source": "缺失",
+        "by_task": {},
+        "task_accuracy": {},
+        "objective_accuracy": null,
+        "objective_correct": null,
+        "objective_total": null,
+        "by_category": null,
+        "judge_norm": null,
+        "judge_dims": null
+      },
+      "memory": {
+        "weights_bytes": 17741872154,
+        "listener_rss_bytes": 35471360,
+        "kv_bytes_per_token": 266240,
+        "kv_at_ctx_bytes": 69793218560,
+        "footprint_bytes": 69828689920,
+        "footprint_theoretical_bytes": 87535090714,
+        "footprint_basis": "max(weights, rss + kv)",
+        "arch": {
+          "qwen35.attention.head_count_kv": 4,
+          "qwen35.attention.key_length": 256,
+          "qwen35.block_count": 65,
+          "qwen35.context_length": 262144,
+          "kv_bytes_per_token": 266240
+        },
+        "measurement_note": "llama-server RSS 已含 KV/compute/prompt cache，直接用 max(weights, rss)；gmlx 权重走 Metal 缓冲、Ollama 权重在 runner 子进程，监听进程 RSS 会低估，故用 max(weights, rss+kv)",
+        "score": 0.3889
+      },
+      "decision": {
+        "quality": null,
+        "speed": 0.0,
+        "latency": null,
+        "memory": 0.3889
+      }
+    },
+    "qwen25vl": {
+      "id": "qwen2.5vl:3b",
+      "label": "Qwen2.5-VL-3B Q4_K_M",
+      "endpoint": {
+        "host": "http://127.0.0.1:11434",
+        "lane": "qwen25vl",
+        "via_gateway_model": "qwen2.5vl:3b"
+      },
+      "params_b": 3.8,
+      "quant": "Q4_K_M",
+      "ctx_max": 128000,
+      "note": "Ollama；128000 ctx；上一代视觉模型，作低价对照",
+      "capabilities": {
+        "id": "qwen2.5vl:3b",
+        "modality": "image+text",
+        "vision": true,
+        "tools": false,
+        "evidence": {
+          "vision": "Ollama /api/show capabilities=['completion', 'vision']",
+          "tools": "Ollama /api/show capabilities=['completion', 'vision']"
+        }
+      },
+      "speed": {
+        "decode_5k_tps": 0,
+        "prefill_5k_tps": null,
+        "prefill_ms_per_token": null,
+        "service_time_s": null,
+        "by_prompt_size": {},
+        "by_concurrency": {},
+        "decode_source": null,
+        "score": 0.0
+      },
+      "latency": {
+        "concurrency": {},
+        "score": null
+      },
+      "quality": {
+        "score": null,
+        "score_source": "缺失",
+        "by_task": {},
+        "task_accuracy": {},
+        "objective_accuracy": null,
+        "objective_correct": null,
+        "objective_total": null,
+        "by_category": null,
+        "judge_norm": null,
+        "judge_dims": null
+      },
+      "memory": {
+        "weights_bytes": 3200627168,
+        "listener_rss_bytes": 35471360,
+        "kv_bytes_per_token": null,
+        "kv_at_ctx_bytes": 0,
+        "footprint_bytes": 3200627168,
+        "footprint_theoretical_bytes": 3200627168,
+        "footprint_basis": "max(weights, rss + kv)",
+        "arch": {
+          "qwen25vl.attention.head_count_kv": 2,
+          "qwen25vl.block_count": 36,
+          "qwen25vl.context_length": 128000,
+          "qwen25vl.vision.block_count": 32,
+          "kv_bytes_per_token": null
+        },
+        "measurement_note": "llama-server RSS 已含 KV/compute/prompt cache，直接用 max(weights, rss)；gmlx 权重走 Metal 缓冲、Ollama 权重在 runner 子进程，监听进程 RSS 会低估，故用 max(weights, rss+kv)",
+        "score": 1.0
+      },
+      "decision": {
+        "quality": null,
+        "speed": 0.0,
+        "latency": null,
+        "memory": 1.0
       }
     }
-  }
+  },
+  "quality_tasks_generated_at": null
 }

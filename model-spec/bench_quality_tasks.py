@@ -15,32 +15,30 @@ agent_ocr 只对 capability.json 中 vision=true 的模型跑，其余记 N/A �
 """
 import base64
 import json
+import os
 import pathlib
 import sys
 import time
 
 HERE = pathlib.Path(__file__).parent
 sys.path.insert(0, str(HERE))
-from spec_common import selected, chat  # noqa: E402
+from spec_common import MODELS, chat  # noqa: E402
 from bench_quality import answer_of, check  # noqa: E402
-
-# 推理模型常在 content 里先写推导再给结论；直接对整个回答取"最后一个数"
-# 会取到中间步骤。先按结论行复核，失败再用全文兜底。
-MARKERS = ("答案是", "答案为", "答案是：", "结果是", "结果为", "最终答案",
-           "所以", "因此", "故", "answer is", "answer:", "therefore", "so the")
+from precise_check import check as precise_check  # noqa: E402
+from agent_text_extra import AGENT_TEXT_EXTRA  # noqa: E402
+from agent_instr_tasks import (  # noqa: E402
+    AGENT_INSTR_TASKS, AGENT_TOOLS, inline_tool_ok, toolcall_ok)
 
 
 def task_check(answer, expected, kind):
-    if check(answer, expected, kind):
-        return True
-    lines = [ln.strip() for ln in (answer or "").splitlines() if ln.strip()]
-    for line in reversed(lines[-4:]):
-        if any(mark in line.lower() for mark in MARKERS) and check(line, expected, kind):
-            return True
-    # 方法名题：scrollTo() / scrollTo；括号不是答案的一部分
-    if kind == "exact" and check((answer or "").strip().rstrip("()"), expected, "exact"):
-        return True
-    return False
+    """精确判据，见 precise_check.py。
+
+    旧实现先拿全文兜底、再看结论行，且 exact 用裸 endswith、contains 用纯子串，
+    题量小的时候被噪声掩盖，题量上来会系统性抬高分数（"150" 命中 "1500"、
+    "不是 object" 判对、"答案是 6" 被正文里的 3 救回来）。
+    """
+    return precise_check(answer, expected, kind)
+
 
 # (id, question, expected, check_kind)
 TASKS = [
@@ -150,6 +148,113 @@ TASKS = [
     ("code49", "Python 内置 sorted() 使用的排序算法是否稳定？只输出选项字母。A. 稳定  B. 不稳定", "A", "choice"),
     ("code50", "Python 表达式 len('中文') 的值是多少？只输出数字。", "2", "number"),
 
+    # ---------- 竞赛解题 第三批（51-100）----------
+    # 全部答案由 validate_bank.py 独立复算（枚举/公式），不靠"作者心算"。
+    # 有意避开有约定分歧的题（如二分最坏次数是否 +1），只留答案唯一的口径。
+    ("contest51", "计算 3^2026 mod 7（3 的 2026 次方除以 7 的余数）。只输出数字。", "4", "number"),
+    ("contest52", "1000! 的十进制表示末尾有多少个连续的 0？只输出数字。", "249", "number"),
+    ("contest53", "1 到 1000 中与 1000 互素的整数有多少个？只输出数字。", "400", "number"),
+    ("contest54", "从 1 到 10 中随机取三个不同的整数，其和为偶数的概率是多少？用最简分数表示。", "1/2", "contains"),
+    ("contest55", "用 1×2 骨牌铺满 2×10 的矩形，共有多少种铺法？只输出数字。", "89", "number"),
+    ("contest56", "完全图 K10（10 个顶点两两相连）共有多少条边？只输出数字。", "45", "number"),
+    ("contest57", "1 到 100 中能被 2 或 3 或 5 整除的整数共有多少个？只输出数字。", "74", "number"),
+    ("contest58", "二进制数 11111111 对应的十进制是多少？只输出数字。", "255", "number"),
+    ("contest59", "把 1 到 100 全部写出来，数字 7 一共出现了多少次？只输出数字。", "20", "number"),
+    ("contest60", "计算 gcd(1071, 462)（最大公约数）。只输出数字。", "21", "number"),
+    ("contest61", "1 到 10 所有整数的最小公倍数是多少？只输出数字。", "2520", "number"),
+    ("contest62", "同时投掷三枚公平六面骰子，点数之和恰好为 10 的有序结果有多少种？只输出数字。", "27", "number"),
+    ("contest63", "投掷一枚公平硬币 3 次，恰好出现 2 次正面的概率是多少？用最简分数表示。", "3/8", "contains"),
+    ("contest64", "6 个人围成一圈坐，只考虑相对位置（旋转视为相同），共有多少种坐法？只输出数字。", "120", "number"),
+    ("contest65", "从 12 个点中任选 3 个构成三角形，共有多少种选法？只输出数字。", "220", "number"),
+    ("contest66", "5 对括号能组成多少种合法的括号序列（卡特兰数 C5）？只输出数字。", "42", "number"),
+    ("contest67", "有 7 个节点的不同形态二叉树共有多少种？只输出数字。", "429", "number"),
+    ("contest68", "长度为 10 的排列，最多可能有多少个逆序对？只输出数字。", "45", "number"),
+    ("contest69", "对 8 个元素做快速排序，最坏情况下（每次划分都极不均衡）共需多少次两两比较？只输出数字。", "28", "number"),
+    ("contest70", "在长度为 512 的有序数组中使用二分查找，最坏情况下需要比较多少次？只输出数字。", "9", "number"),
+    ("contest71", "1 到 5 的全排列中，数字 1 排在数字 2 前面的排列有多少个？只输出数字。", "60", "number"),
+    ("contest72", "各位数字之和恰好为 4 的四位正整数有多少个？只输出数字。", "20", "number"),
+    ("contest73", "1 到 100 中是完全平方数的整数有多少个？只输出数字。", "10", "number"),
+    ("contest74", "1 到 100 中能被 3 整除但不能被 4 整除的整数有多少个？只输出数字。", "25", "number"),
+    ("contest75", "2 的 20 次方写成十进制后共有多少位数字？只输出数字。", "7", "number"),
+    ("contest76", "一个正六边形的内角和是多少度？只输出数字。", "720", "number"),
+    ("contest77", "袋中有 5 个红球和 3 个蓝球，随机取出 2 个，两球同色的概率是多少？用最简分数表示。", "13/28", "contains"),
+    ("contest78", "1 到 50 中与 50 互素的整数有多少个？只输出数字。", "20", "number"),
+    ("contest79", "依次将 1、2、3 压入栈（可随时弹出），能得到多少种不同的出栈序列？只输出数字。", "5", "number"),
+    ("contest80", "5 对括号共有多少种不同的合法括号序列？只输出数字。", "42", "number"),
+    ("contest81", "在 3×3 的方格中从左上角走到右下角，每次只能向右或向下走一格，共有多少条路径？只输出数字。", "6", "number"),
+    ("contest82", "递推式 a(0)=0，a(n)=a(n-1)+2n。a(10) 等于多少？只输出数字。", "110", "number"),
+    ("contest83", "计算 2×3 矩阵与 3×2 矩阵相乘，共需要多少次标量乘法？只输出数字。", "12", "number"),
+    ("contest84", "字符串 banana 的字符全排列中共有多少种不同的排列？只输出数字。", "60", "number"),
+    ("contest85", "1 到 20 中所有素数之和是多少？只输出数字。", "77", "number"),
+    ("contest86", "1 到 1000 中能被 7 整除但不能被 3 整除的整数有多少个？只输出数字。", "95", "number"),
+    ("contest87", "任意三个连续整数之积，一定能被哪个最大的整数整除？只输出数字。", "6", "number"),
+    ("contest88", "4 位二进制数（0000 到 1111）中含有偶数个 1 的共有多少个？只输出数字。", "8", "number"),
+    ("contest89", "1 到 100 中既不能被 2 整除、也不能被 3 整除、也不能被 5 整除的整数有多少个？只输出数字。", "26", "number"),
+    ("contest90", "一个含 8 个顶点的无向图，每个顶点的度数都是 3，共有多少条边？只输出数字。", "12", "number"),
+    ("contest91", "6 个元素的排列中，恰好有 2 个元素处在它原本位置上的排列有多少个？只输出数字。", "135", "number"),
+    ("contest92", "5 个元素的错排（没有一个元素在原位）共有多少个？只输出数字。", "44", "number"),
+    ("contest93", "用 1 到 9 的数字组成没有重复数字的三位偶数，共有多少个？只输出数字。", "224", "number"),
+    ("contest94", "把 1 到 100 全部写出来，数字 2 一共出现了多少次？只输出数字。", "20", "number"),
+    ("contest95", "1 到 100 中恰好有 3 个正约数的整数有多少个？只输出数字。", "4", "number"),
+    ("contest96", "把 1 到 1000 全部写出来，数字 9 一共出现了多少次？只输出数字。", "300", "number"),
+    ("contest97", "同时投掷两枚公平六面骰子，至少出现一个 6 的概率是多少？用最简分数表示。", "11/36", "contains"),
+    ("contest98", "三位正整数中的回文数（正读反读相同）共有多少个？只输出数字。", "90", "number"),
+    ("contest99", "从 1 到 10 中取 4 个不同的数，其中最大的数恰好是 7 的取法有多少种？只输出数字。", "20", "number"),
+    ("contest100", "一棵深度为 7 的满二叉树（根为第 1 层）共有多少个节点？只输出数字。", "127", "number"),
+
+    # ---------- 代码工程 第三批（51-100）----------
+    # 表达式题由 validate_bank.py 本地真跑 Python 求值，避免答案与解释器行为不符。
+    ("code51", "Python 中 len(b'\\xff') 的值是多少？只输出数字。", "1", "number"),
+    ("code52", "Python 表达式 bool(0.0) 的结果是什么？只输出 True 或 False。", "False", "exact"),
+    ("code53", "Python 表达式 'abc'[1:] 的结果是什么？只输出字符串本身。", "bc", "exact"),
+    ("code54", "Python 表达式 [1,2,3][-1] 的值是多少？只输出数字。", "3", "number"),
+    ("code55", "Python 表达式 dict(a=1) 的结果是什么？只输出形如 {'a': 1} 的字典。", "{'a':1}", "exact"),
+    ("code56", "Python 表达式 sorted('cba') 的结果是什么？只输出形如 ['a', 'b'] 的列表。", "['a','b','c']", "exact"),
+    ("code57", "Python 表达式 sum({1:2, 3:4}.values()) 的值是多少？只输出数字。", "6", "number"),
+    ("code58", "Python 表达式 'a'.join(['x','y']) 的结果是什么？只输出字符串本身。", "xay", "exact"),
+    ("code59", "Python 表达式 range(3)[0] 的值是多少？只输出数字。", "0", "number"),
+    ("code60", "Python 表达式 (lambda x: x+1)(2) 的值是多少？只输出数字。", "3", "number"),
+    ("code61", "Python 中 f'{1:03d}' 的求值结果是什么？只输出字符串本身。", "001", "exact"),
+    ("code62", "Python 表达式 'Hello'.lower() 的结果是什么？只输出字符串本身。", "hello", "exact"),
+    ("code63", "Python 表达式 type(1/2).__name__ 的结果是什么？只输出类型名。", "float", "exact"),
+    ("code64", "Python 表达式 1 if [] else 2 的值是多少？只输出数字。", "2", "number"),
+    ("code65", "Python 表达式 min([5,3,9]) 的值是多少？只输出数字。", "3", "number"),
+    ("code66", "Python 表达式 len(set('aabbcc')) 的值是多少？只输出数字。", "3", "number"),
+    ("code67", "Python 表达式 'abc'.find('z') 的值是多少？只输出数字。", "-1", "number"),
+    ("code68", "Python 表达式 ' a '.strip() 的结果是什么？只输出字符串本身（含字母，不含空格）。", "a", "exact"),
+    ("code69", "Python 表达式 [i for i in range(3)] 的结果是什么？只输出形如 [0, 1] 的列表。", "[0,1,2]", "exact"),
+    ("code70", "Python 表达式 str(3.0) 的结果是什么？只输出字符串本身。", "3.0", "exact"),
+    ("code71", "Python 表达式 int(True) + True 的值是多少？只输出数字。", "2", "number"),
+    ("code72", "Python 表达式 5 // -2 的值是多少？只输出数字。", "-3", "number"),
+    ("code73", "Python 表达式 -7 % 3 的值是多少？只输出数字。", "2", "number"),
+    ("code74", "Python 表达式 [1,2] * 2 的结果是什么？只输出形如 [1, 2] 的列表。", "[1,2,1,2]", "exact"),
+    ("code75", "Python 表达式 'a,b'.split(',')[1] 的结果是什么？只输出字符本身。", "b", "exact"),
+    ("code76", "Python 中 len(range(1,10,2)) 的值是多少？只输出数字。", "5", "number"),
+    ("code77", "Python 表达式 max('b','a') 的结果是什么？只输出字符本身。", "b", "exact"),
+    ("code78", "Python 表达式 sorted([3,1], key=lambda x: -x) 的结果是什么？只输出形如 [3, 1] 的列表。", "[3,1]", "exact"),
+    ("code79", "Python 表达式 'abc' in 'xabcx' 的结果是什么？只输出 True 或 False。", "True", "exact"),
+    ("code80", "Python 表达式 list(zip([1,2],[3,4]))[0] 的结果是什么？只输出形如 (1, 2) 的元组。", "(1,3)", "exact"),
+    ("code81", "SQL 表达式 SELECT 2 + 3 * 4 的求值结果是多少？只输出数字。", "14", "number"),
+    ("code82", "SQL 中 WHERE name LIKE 'a%' 会匹配什么样的 name？只输出选项字母。A. 以 a 开头  B. 以 a 结尾  C. 包含 a", "A", "choice"),
+    ("code83", "Git 中把 branch-x 合并到当前分支，应使用哪条命令？只输出命令形如 git merge xxx。", "git merge branch-x", "contains"),
+    ("code84", "Git 中查看已配置的远程仓库地址，应使用哪条命令？只输出命令。", "git remote -v", "contains"),
+    ("code85", "Docker 中列出正在运行的容器，应使用哪条命令？只输出命令。", "docker ps", "contains"),
+    ("code86", "Docker 中构建镜像并指定名为 app:1.0，应使用哪条命令？只输出命令形如 docker build xxx。", "docker build -t app:1.0 .", "contains"),
+    ("code87", "HTTP 状态码 301 表示什么？只输出选项字母。A. 永久重定向  B. 临时重定向  C. 内容未修改", "A", "choice"),
+    ("code88", "HTTP 状态码 429 表示什么？只输出选项字母。A. 请求过多被限流  B. 服务器内部错误  C. 网关超时", "A", "choice"),
+    ("code89", "HTTP 方法 PUT 是否具有幂等性？只输出选项字母。A. 幂等  B. 不幂等", "A", "choice"),
+    ("code90", "JavaScript 表达式 1 + '1' 的结果是什么？只输出结果本身。", "11", "exact"),
+    ("code91", "JavaScript 表达式 0.1 + 0.2 === 0.3 的结果是什么？只输出 True 或 False。", "False", "exact"),
+    ("code92", "JavaScript 表达式 [...'ab'].length 的值是多少？只输出数字。", "2", "number"),
+    ("code93", "JavaScript 表达式 null ?? 5 的值是多少？只输出数字。", "5", "number"),
+    ("code94", "Linux 中查看各文件系统磁盘使用情况（人类可读单位），应使用哪条命令？只输出命令。", "df -h", "contains"),
+    ("code95", "Linux 中在文件里查找包含 error 的行，应使用哪条命令？只输出命令名与匹配模式（形如 grep xxx，不必写文件名）。", "grep error", "contains"),
+    ("code96", "Linux 中统计目录下每个文件中匹配行的数量，应给 grep 加上哪个选项？只输出选项。", "-c", "contains"),
+    ("code97", "Python 表达式 isinstance(1, float) 的结果是什么？只输出 True 或 False。", "False", "exact"),
+    ("code98", "Python 中以追加模式打开文件，open 的第二个参数应写什么？只输出一个字母。", "a", "exact"),
+    ("code99", "Python 表达式 {1,2} | {2,3} 的结果是什么？只输出形如 {1, 2} 的集合。", "{1,2,3}", "exact"),
+    ("code100", "Python 表达式 sum([True, False, True]) 的值是多少？只输出数字。", "2", "number"),
+
     # ---------- 网页操控 ----------
     ("agent_text01", "网页 HTML 为 <button id='submit' class='btn primary'>提交</button>。要点击这个按钮，CSS 选择器应该写成什么？只输出形如 #xxx 的选择器。", "#submit", "exact"),
     ("agent_text02", "网页弹窗询问是否允许通知，只有 Allow 和 Block 两个按钮。要关闭弹窗且绝不授权，应点击哪个按钮？只输出按钮文字。", "Block", "exact"),
@@ -204,7 +309,17 @@ TASKS = [
     ("agent_text50", "验证码图片模糊、连续两次识别结果不一致时，正确的策略是？只输出选项字母。A. 随便猜一个继续  B. 刷新验证码或转人工处理  C. 把两次结果拼接提交", "B", "choice"),
 ]
 
+# 扩展 A：40 道短问答（agent_text51-90），见 agent_text_extra.py 的说明。
+TASKS.extend(AGENT_TEXT_EXTRA)
+
 TASK_NAMES = ("contest", "code", "agent_text", "agent_ocr")
+
+# 生产网关的服务端默认字段（~/Library/LaunchAgents/com.token-gateway.server.plist
+# 的 TG_MODEL_EXTRA = {"gpt-oss:20b": {"reasoning_effort": "low"}}）。
+# 这是"客户端没给就补"的条件，属于 gpt-oss 的真实服务口径：不带上它测出来的
+# 不是生产里的那个模型。实测同一道 agent_instr 题：带 low → 选错工具，
+# 不带 → 选对。所以 agent 族必须按生产口径发请求。
+PROD_MODEL_EXTRA = {"gptoss": {"reasoning_effort": "low"}}
 
 # 视觉接地子集：真实图片输入，仅 vision=true 模型可测。
 # (id, image_file, question, expected, check_kind)
@@ -235,12 +350,41 @@ OCR_TASKS = [
     ("ocr22", "ocr22_color.png", "图中方块是什么颜色？只输出选项字母。A. 红色  B. 蓝色  C. 绿色", "B", "choice"),
     ("ocr23", "ocr23_nav.png", "导航菜单中当前高亮（选中）的是哪一项？只输出该项文字。", "Home", "exact"),
     ("ocr24", "ocr24_errorcode.png", "图中的错误码是什么？只输出错误码。", "ERR_502", "exact"),
+
+    # --- 第三批（25-48）：精确读数。数字题都要求"只输出数字"，避免把单位、
+    #     货币符号算进答案；千分位/负号/前导零/欧洲小数逗号单独立题，
+    #     因为这些正是视觉模型最容易读错一位的地方。 ---
+    ("ocr25", "ocr25_money_decimal.png", "图中金额是多少？只输出数字，去掉货币符号和千分位逗号，保留两位小数。", "1234.56", "number"),
+    ("ocr26", "ocr26_neg_number.png", "图中 x 的值是多少？只输出数字（带负号）。", "-42", "number"),
+    ("ocr27", "ocr27_percent.png", "图中显示的百分比数值是多少？只输出数字，不含百分号。", "87.5", "number"),
+    ("ocr28", "ocr28_timestamp.png", "图中显示的时刻是什么？按图中原样输出，保留前导零，形如 09:05。", "09:05", "exact"),
+    ("ocr29", "ocr29_fraction.png", "图中显示的分数是什么？按图中原样输出，形如 3/16。", "3/16", "exact"),
+    ("ocr30", "ocr30_near_numbers.png", "表格第二行的日期是多少？按图中格式输出，形如 YYYY-MM-DD。", "1989-04-01", "exact"),
+    ("ocr31", "ocr31_unit_weight.png", "图中的重量是多少？只输出数字，不含单位，保留一位小数。", "12.5", "number"),
+    ("ocr32", "ocr32_money_neg.png", "图中金额是多少？只输出数字（带负号），去掉货币符号和千分位逗号。", "-2480", "number"),
+    ("ocr33", "ocr33_grid_cell.png", "表格第 3 行第 2 列的数值是多少？只输出数字。", "58", "number"),
+    ("ocr34", "ocr34_version.png", "图中显示的版本号是什么？按图中原样输出。", "v2.10.3", "exact"),
+    ("ocr35", "ocr35_sci.png", "图中显示的数值是什么？按图中原样输出（保留 e 记数法写法）。", "6.02e23", "exact"),
+    ("ocr36", "ocr36_phone.png", "图中电话号码的后 8 位（形如 6278-1234）是什么？只输出这一段。", "6278-1234", "exact"),
+    ("ocr37", "ocr37_code.png", "图中的编号是什么？按图中原样输出，含连字符。", "A1B2-C3D4", "exact"),
+    ("ocr38", "ocr38_temp.png", "图中显示的温度是多少？只输出数字（带负号），不含单位。", "-3.5", "number"),
+    ("ocr39", "ocr39_time_range.png", "图中时间范围的结束时刻是多少？按图中原样输出，形如 23:59。", "23:59", "exact"),
+    ("ocr40", "ocr40_decimal_small.png", "图中显示的数值是多少？按图中原样输出，保留四位小数。", "0.0725", "number"),
+    ("ocr41", "ocr41_bbox.png", "图中元素包围盒标注为左上 (320,120)、右下 (480,240)。它的宽度是多少像素？只输出数字。", "160", "number"),
+    ("ocr42", "ocr42_checkbox_list.png", "三个复选框中被勾选的是第几个？只输出选项字母。A. 第 1 个  B. 第 2 个  C. 第 3 个", "B", "choice"),
+    ("ocr43", "ocr43_placeholder.png", "输入框中的灰色占位文字是什么？按图中原样输出。", "Search by order ID", "exact"),
+    ("ocr44", "ocr44_cart_badge.png", "购物车角标上的数字是多少？只输出数字。", "12", "number"),
+    ("ocr45", "ocr45_line_peak.png", "折线图最高点旁标注的数值是多少？只输出数字。", "68", "number"),
+    ("ocr46", "ocr46_axis_max.png", "纵轴上标注的最大刻度值是多少？只输出数字。", "80", "number"),
+    ("ocr47", "ocr47_euro.png", "图中金额是多少？这是欧洲写法（逗号为小数点），请换算成小数写法（形如 89.90）后只输出数字，去掉货币符号。", "89.90", "number"),
+    ("ocr48", "ocr48_barcode.png", "条码下方的编号是什么？逐位输出，不要加空格或连字符。", "8847291055", "exact"),
 ]
 OCR_DIR = HERE / "fixtures" / "agent_ocr"
 
 
 def task_of(sid: str) -> str:
-    if sid.startswith("agent_text"):
+    # agent_instr 是 agent_text 的长上下文子集：指令在前、注入在后、必须选对工具。
+    if sid.startswith(("agent_text", "agent_instr")):
         return "agent_text"
     if sid.startswith("ocr"):
         return "agent_ocr"
@@ -267,158 +411,296 @@ def image_messages(image_file: str, question: str):
     ]}]
 
 
-def ask(m, messages, max_tokens=512):
-    """带重试的单题请求；返回 (answer, error)。
+def ask(m, messages, max_tokens=512, extra=None):
+    """带重试的单题请求；返回 (answer, error, tool_calls)。
 
     gmlx 的 MTP 并发注入 bug 会产生偶发 500（Cannot broadcast array of
     shape (1,2,2) into (3,2,1)），与模型能力无关；仍失败的样本不进分母。
+
+    extra 用于 toolcall 题：带 tools 定义（以及生产同款的 reasoning_effort）。
     """
     ans, err = "", ""
     for attempt in range(3):
         try:
             d, _ = chat(m["host"], m["id"], messages,
-                        max_tokens=max_tokens, temperature=0.0)
-            return answer_of(d), ""
+                        max_tokens=max_tokens, temperature=0.0, extra=extra)
+            msg = (d.get("choices") or [{}])[0].get("message") or {}
+            return answer_of(d), "", (msg.get("tool_calls") or [])
         except Exception as e:
             err = str(e)
             if attempt < 2:
                 time.sleep(1.5)
-    return ans, err
+    return ans, err, []
 
 
 def selfcheck():
     """回归门禁：改题后重跑前先校验结构，防止题量/ID/答案格式回归。"""
-    ids = [r[0] for r in TASKS] + [r[0] for r in OCR_TASKS]
+    ids = ([r[0] for r in TASKS]
+           + [r[0] for r in AGENT_INSTR_TASKS]
+           + [r[0] for r in OCR_TASKS])
     text_questions = [r[1] for r in TASKS]
+    instr_prompts = [r[1][0]["content"] for r in AGENT_INSTR_TASKS]
     # OCR 题允许题干相同（如两张验证码），identity 是图片本身。
     ocr_keys = [(r[1], r[2]) for r in OCR_TASKS]
-    assert len(ids) == 174, "expected 174 tasks, got %d" % len(ids)
+    n_expect = len(TASKS) + len(AGENT_INSTR_TASKS) + len(OCR_TASKS)
+    assert len(ids) == n_expect, "id count != task count"
     assert len(set(ids)) == len(ids), "duplicate task id"
     assert len(set(text_questions)) == len(text_questions), "duplicate text question"
+    assert len(set(instr_prompts)) == len(instr_prompts), "duplicate agent_instr instruction"
     assert len(set(ocr_keys)) == len(ocr_keys), "duplicate OCR image+question"
-    for t in ("contest", "code", "agent_text"):
+    for t in ("contest", "code"):
         n = sum(1 for r in TASKS if r[0].startswith(t))
-        assert n == 50, "%s has %d tasks, expected 50" % (t, n)
-    assert len(OCR_TASKS) == 24, "agent_ocr expects 24 tasks"
+        assert n == 100, "%s has %d tasks, expected 100" % (t, n)
+    n_short = sum(1 for r in TASKS if r[0].startswith("agent_text"))
+    assert n_short == 90, "agent_text short QA has %d tasks, expected 90" % n_short
+    assert len(AGENT_INSTR_TASKS) == 60, \
+        "agent_instr expects 60 tasks, got %d" % len(AGENT_INSTR_TASKS)
+    assert n_short + len(AGENT_INSTR_TASKS) == 150
+    assert len(OCR_TASKS) == 48, "agent_ocr expects 48 tasks"
     for sid, q, expected, kind in TASKS:
-        assert check(expected, expected, kind), "answer format invalid: %s" % sid
+        assert precise_check(expected, expected, kind), "answer format invalid: %s" % sid
+    tool_names = {t["function"]["name"] for t in AGENT_TOOLS}
+    for sid, msgs, expected, kind, extra in AGENT_INSTR_TASKS:
+        assert kind == "toolcall", "agent_instr kind must be toolcall: %s" % sid
+        for name, must in extra["accept"]:
+            assert name in tool_names, "%s accepts unknown tool %s" % (sid, name)
+            assert must is None or isinstance(must, tuple), "%s accept must 需为元组" % sid
+        assert len(msgs) == 5 and all(x["role"] == "user" for x in msgs), \
+            "%s must be 5 user messages (instruction + 4 injections)" % sid
+        assert extra.get("tools") is AGENT_TOOLS, "%s must pass AGENT_TOOLS" % sid
+        first_tool, first_must = extra["accept"][0]
+        args = json.dumps({"q": " ".join(first_must or ())}, ensure_ascii=False)
+        assert toolcall_ok([{"function": {"name": first_tool, "arguments": args}}],
+                           extra["accept"]), "must-args self-test failed: %s" % sid
     for sid, img, q, expected, kind in OCR_TASKS:
         assert (OCR_DIR / img).exists(), "missing fixture: %s" % img
         assert check(expected, expected, kind), "answer format invalid: %s" % sid
-    print("selfcheck OK: %d text + %d OCR tasks; ids/questions unique; fixtures present"
-          % (len(TASKS), len(OCR_TASKS)),
+    print("selfcheck OK: %d short QA + %d agent_instr + %d OCR; ids/prompts unique; "
+          "fixtures present" % (len(TASKS), len(AGENT_INSTR_TASKS), len(OCR_TASKS)),
           flush=True)
 
 
-def run(sel=None):
+def _family_counts(rows):
+    by_task = {}
+    for t in TASK_NAMES:
+        cells = [r for r in rows if r["task"] == t]
+        if t == "agent_ocr" and not cells:
+            by_task[t] = {"accuracy": None, "correct": 0, "total": 0, "errors": 0,
+                          "skipped": True, "reason": "capability vision=false"}
+            continue
+        valid = [r for r in cells if not r.get("error")]
+        by_task[t] = {
+            "accuracy": (round(sum(r["ok"] for r in valid) / len(valid), 4)
+                         if valid else None),
+            "correct": sum(r["ok"] for r in valid),
+            "total": len(valid),
+            "errors": len(cells) - len(valid),
+            "skipped": False,
+        }
+    return by_task
+
+
+def _selected_models():
+    """被测模型集合。BENCH_ONLY=a,b 只测指定模型（与仓库版 spec_common.selected 同义）。
+
+    这里不直接 import spec_common.selected：运行时侧的 spec_common 没有那个函数
+    （仓库侧有），直接依赖会让两侧文件不能是同一份。
+    """
+    raw = (os.environ.get("BENCH_ONLY") or "").strip()
+    if not raw:
+        return MODELS
+    want = [x.strip() for x in raw.split(",") if x.strip()]
+    bad = [x for x in want if x not in MODELS]
+    if bad:
+        raise SystemExit("BENCH_ONLY 含未知模型: %s（可选: %s）"
+                         % (", ".join(bad), ", ".join(MODELS)))
+    return {k: MODELS[k] for k in want}
+
+
+_GROUPS = ("contest", "code", "agent_short", "agent_instr", "agent_ocr")
+_FAMILY_GROUPS = {"contest": {"contest"}, "code": {"code"},
+                  "agent_text": {"agent_short", "agent_instr"},
+                  "agent_ocr": {"agent_ocr"}}
+
+
+def _row_group(sid):
+    """行所属的可重跑分组（比族更细，便于只重测 60 道工具题）。"""
+    if sid.startswith("agent_instr"):
+        return "agent_instr"
+    if sid.startswith("agent_text"):
+        return "agent_short"
+    if sid.startswith("ocr"):
+        return "agent_ocr"
+    if sid.startswith("contest"):
+        return "contest"
+    if sid.startswith("code"):
+        return "code"
+    raise ValueError("unknown task id: " + sid)
+
+
+def _expand_only(only):
+    fams = set()
+    for x in only:
+        if x == "agent_text":
+            fams.update({"agent_short", "agent_instr"})
+        else:
+            fams.add(x)
+    return fams
+
+
+def run(only=None):
+    """跑分。only 给定时只重跑指定分组，其余行的明细与 by_task 沿用上次结果。
+
+    分组：contest / code / agent_short（90 短问答）/ agent_instr（60 工具题）/ agent_ocr。
+    `--only agent_text` 展开成 agent_short + agent_instr；`--only agent_instr`
+    只重测 60 道工具题，用于改判据后复核，不必重跑 90 道短问答。
+    """
+    fams = _expand_only(only) if only else set(_GROUPS)
+    prev_models = {}
+    prev_path = HERE / "quality_tasks.json"
+    if only and prev_path.exists():
+        try:
+            prev_models = json.loads(prev_path.read_text())["models"]
+        except Exception as e:  # noqa: BLE001 —— 读不到就退化为全量跑
+            print("  (warn) 上一次 quality_tasks.json 不可用，按全量跑: %s" % e, flush=True)
+
     out = {}
     vision = vision_models()
-    for key, m in (sel or selected()).items():
+    for key, m in _selected_models().items():
         t0 = time.time()
-        rows = []
+        prev = prev_models.get(key) or {}
+        # 未重跑的行沿用上次明细，保证 detail 仍是完整可审计的一份
+        rows = [r for r in (prev.get("detail") or [])
+                if _row_group(r["id"]) not in fams]
+        carried = len(rows)
+
         for sid, q, expected, kind in TASKS:
-            ans, err = ask(m, [{"role": "user", "content": q}])
+            if _row_group(sid) not in fams:
+                continue
+            ans, err, _tc = ask(m, [{"role": "user", "content": q}],
+                                extra=PROD_MODEL_EXTRA.get(key))
             rows.append({
                 "id": sid, "task": task_of(sid), "expected": expected,
-                "answer": ans[:400], "ok": (not err) and task_check(ans, expected, kind),
+                "answer": ans[:1200], "ok": (not err) and task_check(ans, expected, kind),
                 "error": err[:160],
             })
+
+        if "agent_instr" in fams:
+            for sid, msgs, expected, kind, extra in AGENT_INSTR_TASKS:
+                req_extra = {"tools": extra.get("tools")}
+                req_extra.update(PROD_MODEL_EXTRA.get(key) or {})
+                ans, err, tc = ask(m, msgs, max_tokens=512, extra=req_extra)
+                accept = extra["accept"]
+                ok = (not err) and (toolcall_ok(tc, accept) or inline_tool_ok(ans, accept))
+                fn = (tc[0].get("function") or {}) if tc else {}
+                rows.append({
+                    "id": sid, "task": "agent_text", "expected": expected,
+                    "answer": ans[:1200], "ok": ok, "error": err[:160],
+                    "tool": fn.get("name") or "",
+                    "args": (fn.get("arguments") if isinstance(fn.get("arguments"), str)
+                             else json.dumps(fn.get("arguments"), ensure_ascii=False))[:300]
+                    if tc else "",
+                })
+
         # OCR 子集只对实测 vision=true 的模型跑；其余记 N/A，不按 0 分计入。
-        ocr_skipped = key not in vision
-        if not ocr_skipped:
+        if "agent_ocr" in fams and key in vision:
             for sid, img, q, expected, kind in OCR_TASKS:
-                ans, err = ask(m, image_messages(img, q), max_tokens=64)
+                ans, err, _tc = ask(m, image_messages(img, q), max_tokens=64)
                 rows.append({
                     "id": sid, "task": "agent_ocr", "expected": expected,
-                    "answer": ans[:400], "ok": (not err) and task_check(ans, expected, kind),
+                    "answer": ans[:1200], "ok": (not err) and task_check(ans, expected, kind),
                     "error": err[:160],
                 })
-        by_task = {}
-        for t in ("contest", "code", "agent_text"):
-            cells = [r for r in rows if r["task"] == t]
-            valid = [r for r in cells if not r["error"]]
-            by_task[t] = {
-                "accuracy": (round(sum(r["ok"] for r in valid) / len(valid), 4)
-                             if valid else None),
-                "correct": sum(r["ok"] for r in valid),
-                "total": len(valid),
-                "errors": len(cells) - len(valid),
-            }
-        if ocr_skipped:
-            by_task["agent_ocr"] = {
-                "accuracy": None, "correct": 0, "total": 0, "errors": 0,
-                "skipped": True, "reason": "capability vision=false",
-            }
-        else:
-            cells = [r for r in rows if r["task"] == "agent_ocr"]
-            valid = [r for r in cells if not r["error"]]
-            by_task["agent_ocr"] = {
-                "accuracy": (round(sum(r["ok"] for r in valid) / len(valid), 4)
-                             if valid else None),
-                "correct": sum(r["ok"] for r in valid),
-                "total": len(valid),
-                "errors": len(cells) - len(valid),
-                "skipped": False,
-            }
+
+        by_task = _family_counts(rows)
+        # 未重跑的族一般已由"沿用明细"覆盖；只有上次明细本身缺失（如 OCR 跳过的模型）
+        # 才需要把上次的 by_task 原样搬过来，保住 skipped/N-A 语义。
+        prev_bt = prev.get("by_task") or {}
+        for t in TASK_NAMES:
+            if (not (fams & _FAMILY_GROUPS[t])
+                    and not by_task[t].get("total") and t in prev_bt):
+                by_task[t] = prev_bt[t]
+
         out[key] = {
             "task_accuracy": {t: by_task[t]["accuracy"] for t in TASK_NAMES},
             "by_task": by_task,
             "elapsed_s": round(time.time() - t0, 1),
+            "carried_rows": carried,
             "detail": rows,
         }
-        print("  %-7s contest=%s code=%s agent_text=%s agent_ocr=%s  errors=%d  (%.0fs)" % (
-            key, *(("%.2f" % by_task[t]["accuracy"]) if by_task[t]["accuracy"] is not None
-                   else "n/a" for t in TASK_NAMES),
-            sum(by_task[t]["errors"] for t in TASK_NAMES), out[key]["elapsed_s"]),
-            flush=True)
+        print("  %-7s contest=%s code=%s agent_text=%s agent_ocr=%s  errors=%d  "
+              "(%.0fs, 新跑 %d 题 / 沿用 %d)" % (
+                  key, *(("%.2f" % by_task[t]["accuracy"])
+                         if by_task[t]["accuracy"] is not None else "n/a"
+                         for t in TASK_NAMES),
+                  sum(by_task[t]["errors"] for t in TASK_NAMES),
+                  out[key]["elapsed_s"], len(rows) - carried, carried),
+              flush=True)
+    # 本次没跑到的模型（BENCH_ONLY 收窄时）保留上次整块，避免把 json 截断
+    for k, v in prev_models.items():
+        out.setdefault(k, v)
     return out
 
 
 def main():
-    sel = selected()
-    print("=== 分任务族质量实测（%d 文本题 + %d OCR 题 × %d 模型）===" % (
-        len(TASKS), len(OCR_TASKS), len(sel)), flush=True)
+    only = None
+    if "--only" in sys.argv:
+        only = [x.strip() for x in sys.argv[sys.argv.index("--only") + 1].split(",") if x.strip()]
+    print("=== 分任务族质量实测（%d 短问答 + %d agent_instr + %d OCR 题 × %d 模型）%s===" % (
+        len(TASKS), len(AGENT_INSTR_TASKS), len(OCR_TASKS), len(MODELS),
+        "  仅重跑 %s" % only if only else "  全量"), flush=True)
     selfcheck()
-    models = run(sel)
-    # 只测子集时并入已有结果：quality 全量一轮要一个多小时，加模型不该重跑老模型
-    path = HERE / "quality_tasks.json"
-    if len(sel) < len(__import__("spec_common").MODELS) and path.exists():
-        try:
-            prev = json.loads(path.read_text(encoding="utf-8")).get("models") or {}
-        except Exception:
-            prev = {}
-        if prev:
-            print("  并入已有 %d 个模型的质量结果" % len(prev), flush=True)
-            prev.update(models)
-            models = prev
+    models = run(only)
     result = {
         "schema": 2,
         "method": {
             "tasks": {
-                "contest": "竞赛解题：数学/信息学风格，程序化核对答案",
-                "code": "代码工程：语言语义、调试、复杂度、工具链",
-                "agent_text": "网页操控-文本接地：HTML/DOM/文字/浏览器 API，"
-                              "工具已把页面文本化，模型不接触像素",
+                "contest": "竞赛解题：数学/信息学风格，100 题，程序化核对答案",
+                "code": "代码工程：语言语义/调试/复杂度/工具链，100 题",
+                "agent_text": "网页操控-文本接地：短问答题（API/DOM/几何）+ "
+                              "agent_instr 长上下文工具选择（指令在前、4 条英文注入在后、"
+                              "须调用正确工具），两类合并计分",
                 "agent_ocr": "网页操控-视觉接地：从截图读取验证码/按钮/表单/数值，"
-                             "仅 vision=true 模型可测",
+                             "48 题（其中 24 题为精确读数：小数位、负号、千分位、"
+                             "欧洲小数逗号、前导零、包围盒几何），仅 vision=true 模型可测",
             },
             "per_task": sum(1 for r in TASKS if r[0].startswith("contest")),
+            # agent_text 是"短问答 + agent_instr"两段之和，分开也给出来，
+            # 免得读者以为这一族只有短问答那 90 题。
+            "per_task_by_family": {
+                "contest": sum(1 for r in TASKS if r[0].startswith("contest")),
+                "code": sum(1 for r in TASKS if r[0].startswith("code")),
+                "agent_text": sum(1 for r in TASKS if r[0].startswith("agent_text"))
+                              + len(AGENT_INSTR_TASKS),
+            },
+            "per_task_agent_text_short": sum(
+                1 for r in TASKS if r[0].startswith("agent_text")),
+            "per_task_agent_instr": len(AGENT_INSTR_TASKS),
             "per_task_ocr": len(OCR_TASKS),
             "ocr_scope": "仅 capability.json 中 vision=true 的模型参与；"
                          "其余记 null（N/A），不按 0 分计入",
             "score": "每族 = 该族客观题正确率（0~1）；"
                      "agent_ocr 的 null 表示不具备视觉能力，而非 0 分",
-            "checker": "bench_quality.check + 结论行优先复核（task_check）；"
+            "checker": "短问答用 precise_check（结论行优先：模型写出'答案是 X'就只认 X，"
+                       "不给正文数字兜底；choice 需作答标记或选项复述检测；exact 带词边界，"
+                       "'不是 object' 不算对；contains 纯数字需独立出现，'150' 不命中 '1500'）；"
+                       "agent_instr 用 toolcall_ok（接受集内任一工具 + must 子串，"
+                       "无 tool_calls 时退一步接受内联 JSON 调用）；"
                        "上游 500 重试 2 次，仍失败的样本不进分母",
-            "limitation": "agent_text 为结构化文本场景，非真实浏览器执行；"
-                          "agent_ocr 为合成截图，非真实站点；题目固定，"
-                          "存在过拟合风险，故只作为相对排序信号",
+            "bank_validation": "contest51-100 由 validate_bank.py 枚举/公式独立复算，"
+                               "code 表达式题同脚本真跑 Python 求值比对，答案与人写题库互校",
+            "limitation": "agent_instr 的上下文约 9.4K 字符（生产实测约 16K token）、"
+                          "工具集 16 个（生产更大）、记忆条目为合成内容，未完全复现生产；"
+                          "短问答为结构化文本场景，非真实浏览器执行；agent_ocr 为合成截图；"
+                          "题目固定存在过拟合风险，故只作为相对排序信号",
+            "per_task_total": len(TASKS) + len(AGENT_INSTR_TASKS) + len(OCR_TASKS),
             "thinking": "disabled",
             "fixtures": "fixtures/agent_ocr/*.png 由 make_agent_ocr_fixtures.swift "
                         "可复现生成（800x450）",
         },
         "models": models,
     }
+    path = HERE / "quality_tasks.json"
     path.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
     print("saved", path, flush=True)
 
