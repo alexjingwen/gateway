@@ -29,7 +29,7 @@ import urllib.request
 
 HERE = pathlib.Path(__file__).parent
 sys.path.insert(0, str(HERE))
-from spec_common import MODELS, NO_THINK  # noqa: E402
+from spec_common import MODELS, NO_THINK, selected  # noqa: E402
 
 REPEAT = 5
 WARMUP = 2
@@ -188,7 +188,8 @@ def main():
         "concurrency": {},
     }
     print("=== 响应时间实测（TTFT / 短输出 e2e）===", flush=True)
-    for key in MODELS:
+    sel = selected()
+    for key in sel:
         row = measure_idle(key)
         result["models"][key] = row
         if row:
@@ -201,10 +202,23 @@ def main():
     # flash 只在自己那组出现一次
     for label, keys in (("light+mid", ["light", "mid"]),
                         ("gptoss+flash", ["gptoss", "flash"])):
+        if not all(k in sel for k in keys):     # 只测子集时跳过不完整的并发组
+            continue
         result["concurrency"][label] = measure_concurrent(label, keys)
         time.sleep(2)
 
     path = HERE / "latency.json"
+    if path.exists() and len(sel) < len(MODELS):
+        try:
+            prev = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:
+            prev = {}
+        pm = prev.get("models") or {}
+        pm.update(result["models"])
+        result["models"] = pm
+        pc = prev.get("concurrency") or {}
+        pc.update(result.get("concurrency") or {})
+        result["concurrency"] = pc
     path.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
     print("saved", path, flush=True)
 

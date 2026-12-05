@@ -13,6 +13,7 @@ Ollama Token Gateway - 多设备 Token 服务网关
 
 import http.server
 import http.client
+import socket
 import socketserver
 import subprocess
 import urllib.parse
@@ -39,7 +40,7 @@ import ctypes
 import ctypes.util
 from pathlib import Path
 from collections import defaultdict, deque, OrderedDict
-from typing import Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 
 # ========= 上游一律直连，永不经过 HTTP_PROXY =========
@@ -93,6 +94,9 @@ CONFIG_DIR = Path(os.environ.get("TG_CONFIG_DIR", Path.home() / ".ollama-token-g
 CONFIG_FILE = CONFIG_DIR / "config.json"
 LOG_DIR = Path(os.environ.get("TG_LOG_DIR", CONFIG_DIR / "logs"))
 USAGE_LOG = LOG_DIR / "usage.jsonl"
+# 账本轮转阈值：到点就把 usage.jsonl 改名成 usage-<ts>.jsonl（历史一律保留，只换文件）。
+# 负载分析脚本与额度统计都按 `usage*.jsonl` 通读，所以轮转不丢历史。
+USAGE_ROTATE_BYTES = _env_num("TG_USAGE_ROTATE_MB", 64, minimum=1) * 1048576
 
 OLLAMA_HOST = os.environ.get("TG_OLLAMA_HOST", "http://127.0.0.1:11434")
 RAPID_MLX_HOSTS = [h.strip() for h in os.environ.get(
@@ -148,6 +152,19 @@ AUTO_QUANT_RANK = (
 )
 # 繁忙阈值：某模型在飞请求数 >= 此值即视为繁忙，least-busy 会跳过它（默认 1 = 已经有人用就换）
 AUTO_BUSY_THRESHOLD = _env_num("TG_AUTO_BUSY_THRESHOLD", 1, minimum=1)
+
+# ---- 内存预算门控 ----
+# macOS 的统一内存被超卖时不会像 CUDA 那样报 OOM，而是压缩内存 + 写 swap，
+# 表现是整机卡顿、页面掉帧、bot 动作延迟飙升——"没报错但已经不可用"。
+# 所以必须在**选模型之前**按预算排除，而不是等看门狗在 94% 时停后端。
+# 预留比例默认 10%（256GiB 机器 = 25.6GiB），可用 TG_MEMORY_RESERVE_RATIO
+# 或 config global.memory_reserve_ratio 覆盖；设 0 关闭门控。
+MEMORY_RESERVE_RATIO = _env_num("TG_MEMORY_RESERVE_RATIO", 0.10, cast=float,
+                                minimum=0.0)
+# 估算"加载一个模型要占多少"时按这个上下文规模折算 KV：8k token。
+# 不用模型的 max_ctx——262144 的 KV 是 65GB，按它算会把所有模型都判成超限；
+# 也不用 footprint_theoretical（同为 max_ctx），同样失真。
+MEMORY_KV_BASIS_TOKENS = _env_num("TG_MEMORY_KV_BASIS_TOKENS", 8192, minimum=1024)
 # 额外排除的模型（逗号分隔），与 config.json 的 global.deny_models / global.auto_exclude 叠加生效
 AUTO_EXCLUDE = {m.strip() for m in os.environ.get("TG_AUTO_EXCLUDE", "").split(",") if m.strip()}
 
@@ -2194,6 +2211,74 @@ def _mem_stats():
     }
 
 
+_MEM_CACHE = {"t": 0.0, "v": None}
+_MEM_LOADED = {"t": 0.0, "v": set()}
+
+
+def _mem_stats_cached(ttl: float = 10.0):
+    """_mem_stats 的短缓存版：auto 每个请求都要判预算，不能每次都跑 vm_stat。"""
+    now = time.time()
+    if _MEM_CACHE["v"] and (now - _MEM_CACHE["t"]) < ttl:
+        return _MEM_CACHE["v"]
+    st = _mem_stats()
+    if st:
+        _MEM_CACHE.update({"t": now, "v": st})
+    return st or _MEM_CACHE["v"]
+
+
+def _port_open(host: str, timeout: float = 0.25) -> bool:
+    hp = _backend_hostport(host)
+    if not hp:
+        return False
+    try:
+        with socket.create_connection(hp, timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def _loaded_models_cached(hosts, ttl: float = 8.0):
+    """当前真的驻留在内存里的模型名集合。
+
+    Ollama 用 /api/ps（只列已加载）；llama-server / gmlx 泳道是常驻进程，
+    端口能连就说明权重已经在内存里。判断错方向的代价不对称：漏判会让已在
+    跑的模型被算一次增量（可能误杀），误判成"已加载"则低估占用（可能放行超限）。
+    """
+    now = time.time()
+    if _MEM_LOADED["v"] and (now - _MEM_LOADED["t"]) < ttl:
+        return _MEM_LOADED["v"]
+    names = set()
+    for host in hosts:
+        if not _port_open(host):
+            continue
+        # 两条探测必须分清，否则判断会反向：
+        #   Ollama 的 /v1/models 返回**全部已安装**模型（不是已加载），拿它当驻留
+        #   会把每个候选都算成 need=0，门控形同虚设（实测 0.35 预留都拦不住任何模型）。
+        #   所以 Ollama 只信 /api/ps。
+        #   llama-server / gmlx 没有 /api/ps，/v1/models 返回的就是它当前加载的那一个。
+        is_ollama = False
+        try:
+            req = urllib.request.Request(host.rstrip("/") + "/api/ps")
+            with urllib.request.urlopen(req, timeout=2.0) as r:
+                for m in (json.loads(r.read() or b"{}").get("models") or []):
+                    if m.get("name"):
+                        names.add(m["name"])
+            is_ollama = True
+        except Exception:
+            is_ollama = False
+        if not is_ollama:
+            try:
+                req = urllib.request.Request(host.rstrip("/") + "/v1/models")
+                with urllib.request.urlopen(req, timeout=2.0) as r:
+                    for m in (json.loads(r.read() or b"{}").get("data") or []):
+                        if m.get("id"):
+                            names.add(m["id"])
+            except Exception:
+                pass
+    _MEM_LOADED.update({"t": now, "v": names})
+    return names
+
+
 def _gpu_stats():
     """Metal/GPU 侧占用（统一内存中由 GPU 驱动持有的部分）。"""
     out = _sh_text(["/usr/sbin/ioreg", "-r", "-d", "1", "-c", "IOAccelerator"], timeout=5.0)
@@ -3597,6 +3682,39 @@ PREFIX_BYPASS_MIN_S = _env_num("TG_PREFIX_BYPASS_MIN_S", 2.0, cast=float, minimu
 PREFIX_BYPASS_MAX_LOAD = _env_num("TG_PREFIX_BYPASS_MAX_LOAD", 1, minimum=0)
 
 
+def _auto_decision(req_model: str, picked: str, host: str, why: str) -> dict:
+    """把 auto 的一次决策落成结构化字段，随用量账本一起持久化。
+
+    为什么从 why 里反解而不是直接在 _auto_pick_model 里塞字典：why 已经是该函数
+    唯一的对外产物（日志、admin 状态、模拟器都在用同一句话），改它的签名会连带
+    影响三处调用与既有文档；而这里的解析只在"每条 auto 请求写账本"时跑一次，
+    正则失败也只是少几个字段，不会影响路由。
+    """
+    d = {"req_model": req_model, "picked": picked, "upstream": host, "why": why}
+    w = why or ""
+    m = re.search(r"综合 ([\d.]+)", w)
+    if m:
+        try:
+            d["score_total"] = round(float(m.group(1)), 4)
+        except ValueError:
+            pass
+    m = re.search(r"任务族 (\S+?)[；;）)]", w) or re.search(r"任务族 (\w+)", w)
+    if m:
+        d["task"] = m.group(1)
+    m = re.search(r"（(\d+) 个候选）", w) or re.search(r"候选 (\d+) 个", w)
+    if m:
+        d["cands"] = int(m.group(1))
+    sc = {}
+    for k, v in re.findall(r"([A-Za-z_]+)=([\d.]+)", w):
+        try:
+            sc[k] = round(float(v), 4)
+        except ValueError:
+            continue
+    if sc:
+        d["scores"] = sc
+    return d
+
+
 class PrefixCacheIndex:
     """前缀指纹 → 哪个 (模型, 上游) 真的算过它，用于会话粘性。
 
@@ -3797,35 +3915,52 @@ class UsageTracker:
         self._load_from_log()
 
     def _load_from_log(self):
-        if not USAGE_LOG.exists():
+        # 并行读当前账本 + 所有轮转出来的历史分片：`usage.jsonl`、`usage-20261205-1200.jsonl`
+        # 都算。只读当前文件会让"轮转即丢历史"，额度统计也会在轮转后突然归零。
+        files = sorted(LOG_DIR.glob("usage*.jsonl"))
+        if not files:
             return
         loaded = 0
+        seen = set()
+        for fp in files:
+            if fp.resolve() in seen:
+                continue
+            seen.add(fp.resolve())
+            try:
+                with open(fp, encoding="utf-8") as f:
+                    for line in f:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            r = json.loads(line)
+                            k = r.get("api_key", "unknown")
+                            d = r.get("date", get_today())
+                            m = d[:7]
+                            t = r.get("total_tokens", 0)
+                            self.daily[k][d] += t
+                            self.monthly[k][m] += t
+                            self.req_count[k][d] += 1
+                            loaded += 1
+                        except Exception:
+                            continue
+            except Exception as e:
+                log(f"⚠️ 读取历史日志 {fp.name} 失败: {e}")
+        if loaded:
+            log(f"📊 已从历史日志恢复 {loaded} 条用量记录")
+
+    def _rotate_if_needed(self) -> None:
         try:
-            with open(USAGE_LOG) as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    try:
-                        r = json.loads(line)
-                        k = r.get("api_key", "unknown")
-                        d = r.get("date", get_today())
-                        m = d[:7]
-                        t = r.get("total_tokens", 0)
-                        self.daily[k][d] += t
-                        self.monthly[k][m] += t
-                        self.req_count[k][d] += 1
-                        loaded += 1
-                    except Exception:
-                        continue
-            if loaded:
-                log(f"📊 已从历史日志恢复 {loaded} 条用量记录")
-        except Exception as e:
-            log(f"⚠️ 读取历史日志失败: {e}")
+            if USAGE_LOG.exists() and USAGE_LOG.stat().st_size >= USAGE_ROTATE_BYTES:
+                dst = USAGE_LOG.parent / f"usage-{time.strftime('%Y%m%d-%H%M%S')}.jsonl"
+                os.replace(USAGE_LOG, dst)
+                log(f"📊 用量账本轮转 {dst.name}（{dst.stat().st_size / 1048576:.1f} MB）")
+        except OSError as e:
+            log(f"⚠️ 用量账本轮转失败: {e}")
 
     def record(self, api_key: str, model: str, prompt_tokens: int,
                completion_tokens: int, total_tokens: int, elapsed_s: float,
-               client_ip: str, stream: bool):
+               client_ip: str, stream: bool, extra: Dict[str, Any] | None = None):
         today = get_today()
         month = today[:7]
 
@@ -3839,6 +3974,7 @@ class UsageTracker:
 
         # JSONL 持久化
         rec = {
+            "v": 2,                     # schema 版本：v1=只有 token 账；v2=增加路由/延迟/缓存
             "ts": int(time.time()),
             "date": today,
             "time": time.strftime("%H:%M:%S"),
@@ -3851,7 +3987,12 @@ class UsageTracker:
             "client_ip": client_ip,
             "stream": stream,
         }
+        # 负载画像字段（路由决策 / 延迟分段 / 缓存收益）：老记录没有这些键，
+        # 分析脚本按 .get 读，所以新旧混在一个文件里也能算。
+        if isinstance(extra, dict):
+            rec.update({k: v for k, v in extra.items() if v is not None})
         try:
+            self._rotate_if_needed()
             with open(USAGE_LOG, "a", encoding="utf-8") as f:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
         except Exception as e:
@@ -5119,6 +5260,59 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
             detail += f" [{task}={q_task:.2f}]"
         return max(0.0, min(1.0, score)), detail
 
+    def _auto_mem_need(self, model: str, host: str = "") -> int:
+        """加载该模型需要额外占用多少字节。
+
+        有实测规格就用 weights + kv@8k；没有规格时按参数量粗估（1.1 GiB/B，
+        取偏大的系数）——宁可高估把候选挡在门外，也不能因为"没测过"就放它进来
+        吃 swap。无参数量也不认识的名字才返回 0（不参与门控）。
+        """
+        mem = ((load_model_spec().get(model) or {}).get("memory") or {})
+        w = int(mem.get("weights_bytes") or 0)
+        kv = int(mem.get("kv_bytes_per_token") or 0)
+        if w > 0:
+            return w + kv * MEMORY_KV_BASIS_TOKENS
+        pb = self._auto_param_b(model, host)
+        if pb and pb > 0:
+            return int(pb * 1.1 * 2 ** 30)
+        return 0
+
+    def _auto_mem_filter(self, cands, cfg: dict):
+        """按"总量 − 预留"排除会被迫吃 swap 的候选，返回 (保留的候选, 说明)。
+
+        已驻留的模型不计增量：它的占用已经在 used 里，再算一次会把它自己判超限，
+        表现为"内存一紧就把正在服务的模型踢掉"，比 OOM 更难查。
+        """
+        st = _mem_stats_cached()
+        reserve = cfg.get("global", {}).get("memory_reserve_ratio", MEMORY_RESERVE_RATIO)
+        try:
+            reserve = float(reserve)
+        except (TypeError, ValueError):
+            reserve = MEMORY_RESERVE_RATIO
+        if not st or not st.get("total") or reserve <= 0:
+            return cands, ""
+        total, used = st["total"], st["used"]
+        cap = total * (1.0 - max(0.0, min(0.9, reserve)))
+        loaded = _loaded_models_cached({h for _m, h in cands})
+        keep, drop = [], []
+        for m, h in cands:
+            need = 0 if m in loaded else self._auto_mem_need(m, h)
+            if need <= 0 or used + need <= cap:
+                keep.append((m, h))
+            else:
+                drop.append((m, need))
+        note = ""
+        if drop:
+            note = ("；内存 %.0f%% 已用（预留 %.0f%%），排除 %d 个超限模型: %s"
+                    % (used / total * 100, reserve * 100, len(drop),
+                       ", ".join("%s(+%.1fG)" % (m, n / 2 ** 30) for m, n in drop)))
+        if not keep and cands:
+            # 全超预算时不能返回空池——那等于"因为怕卡死，所以彻底不可用"。
+            # 退化为增量最小的一个，并在日志里写明是被降级选中的。
+            best = min(cands, key=lambda c: self._auto_mem_need(c[0], c[1]))
+            return [best], note + "；预算内无候选，降级为增量最小的 %s" % best[0]
+        return keep, note
+
     def _auto_candidates(self, path: str, req: dict, cfg: dict) -> Tuple[List[Tuple[str, str]], str]:
         """构造 auto 候选池，返回 ([(model, upstream_host)], 说明)。
 
@@ -5173,7 +5367,8 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                 skipped_bad_names.append(m)
                 continue
             allowed.append((m, h))
-        note_bad = ""
+        allowed, mem_note = self._auto_mem_filter(allowed, cfg)
+        note_bad = mem_note
         if skipped_bad:
             note_bad = f"；跳过 {skipped_bad} 个失效模型"
             if skipped_bad <= 3:
@@ -5832,6 +6027,11 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
         self._auto_urgent = _req_urgent_mark(self.headers, req)
         self._auto_cache_hint = None        # 每条请求重置：同连接复用 handler，别串味
         self._auto_warm = None
+        # 负载画像用的三个一次性状态（同连接复用 handler，必须每请求重置）
+        self._auto_dec = None               # auto 决策：{req_model, picked, host, why, ...}
+        self._t_hdr = None                  # 上游响应头到手时刻（含排队 + 上游 prefill）
+        self._t_first = None                # 流式首字节时刻（≈ TTFT）
+        self._resp_status = None            # 每请求重置：handler 复用会把上一条的 200 串进来
         if self._auto_urgent:
             _strip_urgent_fields(req)
             if body_bytes:
@@ -5884,6 +6084,7 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
             req["model"] = picked
             body_bytes = json.dumps(req, ensure_ascii=False).encode("utf-8")
             log(f"🎲 auto → {picked} @ {picked_host}（{why}）→ {self._real_ip()}")
+            self._auto_dec = _auto_decision(AUTO_MODEL_NAME, picked, picked_host, why)
 
         # 模型白名单（auto 的候选池已在 _auto_candidates 内按 allow/deny 过滤，此处跳过重复校验）
         # 泳道池请求同样跳过：真实模型由泳道配置决定，白名单在配置侧把关。
@@ -6398,6 +6599,7 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                 try:
                     req = urllib.request.Request(url, data=body_bytes or None, method=method, headers=upstream_headers)
                     resp = urllib.request.urlopen(req, timeout=read_timeout)
+                    self._t_hdr = time.time()   # 响应头到手：= 网关排队 + 上游 prefill
                     break
                 except urllib.error.HTTPError as e:
                     # HTTP 错误（如 404/500）不重试，但要留住响应体：
@@ -6440,6 +6642,10 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                 if _nm and _nm != model:
                     _why_switch = "不支持 tools" if _tools_unsup else "不可用"
                     log(f"🔁 auto 降级：{model} {_why_switch} → 换 {_nm} @ {_nh}（{_nwhy}）")
+                    self._auto_dec = _auto_decision(AUTO_MODEL_NAME, _nm, _nh, _nwhy)
+                    if self._auto_dec is not None:
+                        self._auto_dec["switched_from"] = model
+                        self._auto_dec["switch_reason"] = _why_switch
                     model = _nm
                     self._auto_resolved = _nm
                     if isinstance(original_req, dict):
@@ -6667,6 +6873,8 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                         break
                     if not chunk:
                         break
+                    if self._t_first is None:
+                        self._t_first = time.time()   # 流式首块：≈ 客户端看到的 TTFT
                     last_data_at = time.time()
                     response_data.extend(chunk)
                     if _early:
@@ -6897,8 +7105,31 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
         # 记录用量
         model_name = model or (original_req or {}).get("model", "unknown")
         self._lane_ct = total_completion      # 供泳道归还时更新速度画像
+
+        # 负载画像：路由决策 + 延迟分段 + 缓存收益，随同一条账本落盘。
+        # 全部 getattr 取值，缺字段就不写（老 handler 复用、异常路径都不会炸）。
+        _dec = getattr(self, "_auto_dec", None) or {}
+        _extra = {
+            "req_model": _dec.get("req_model") or (original_req or {}).get("model") or model_name,
+            "route": "auto" if getattr(self, "_auto_resolved", None) else "explicit",
+            "upstream": upstream_host,
+            "status": getattr(self, "_resp_status", None),
+            "hdr_s": round(self._t_hdr - t0, 3) if getattr(self, "_t_hdr", None) else None,
+            "ttft_s": round(self._t_first - t0, 3) if getattr(self, "_t_first", None) else None,
+            "task": _dec.get("task"),
+            "score_total": _dec.get("score_total"),
+            "scores": _dec.get("scores"),
+            "cands": _dec.get("cands"),
+            "why": _dec.get("why"),
+            "switched_from": _dec.get("switched_from"),
+            "switch_reason": _dec.get("switch_reason"),
+        }
+        _hint = getattr(self, "_auto_cache_hint", None)
+        if _hint:
+            _extra["cache_hit_tokens"] = _hint.get("tokens")
+            _extra["cache_saved_s"] = _hint.get("saved_s")
         tracker.record(api_key, model_name, total_prompt, total_completion, total,
-                       elapsed, client_ip, stream)
+                       elapsed, client_ip, stream, extra=_extra)
 
         # 前缀 → 模型 登记：只有真正成功、且上游回报了 prompt_tokens 的请求，才能证明
         # 这段 KV 确实建在了这个 (模型, 上游) 上。登记后同一会话的下一轮才会被认成

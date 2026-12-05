@@ -71,6 +71,9 @@ def answer_of(payload):
     txt = msg.get("content") or ""
     if not txt.strip():
         txt = msg.get("reasoning") or msg.get("reasoning_content") or ""
+    # 部分 Ollama 模板（实测 gemma4）把结束符漏进 content，如 "ok<|im_end|>"；
+    # 不清掉会被判成答错，是纯粹的口径污染。
+    txt = re.sub(r"<\|[^|>]{1,32}\|>", "", txt)
     return txt.strip()
 
 

@@ -72,9 +72,11 @@ def main():
 
     models = {}
     for key, m in MODELS.items():
+        # 只做了部分测量时（新加的候选通常只跑了 quality/latency/memory），
+        # speed.json 与盲评 quality.json 里没有它，这里必须容错而不是 KeyError。
         mr = mem["models"][key]
-        sr = spd["models"][key]
-        qr = qual["models"][key]
+        sr = spd["models"].get(key) or {}
+        qr = qual["models"].get(key) or {}
 
         weights = mr["weights_bytes"]
         rss = mr["listener_rss_bytes"]
@@ -88,7 +90,8 @@ def main():
         footprint = observed
 
         # 速度：5k 独占 decode 为主指标
-        cell5k = sr["idle"].get("5k") or {}
+        idle = sr.get("idle") or {}
+        cell5k = idle.get("5k") or {}
         dec = cell5k.get("decode_tps") or 0
         conc = {}
         for label, row in spd.get("concurrency", {}).items():
@@ -97,6 +100,13 @@ def main():
                     "decode_tps": row[key].get("decode_tps"),
                     "factor": row[key].get("factor"),
                 }
+
+        by_task = (tasks["models"].get(key) or {}).get("by_task") or {}
+        accs = [v.get("accuracy") for v in by_task.values()
+                if isinstance(v, dict) and v.get("accuracy") is not None]
+        q_score = qr.get("quality_score")
+        if q_score is None and accs:
+            q_score = round(sum(accs) / len(accs), 4)
 
         models[key] = {
             "id": m["id"],
@@ -117,9 +127,9 @@ def main():
                 "prefill_5k_tps": cell5k.get("prefill_tps"),
                 # 会话粘性用：命中前缀时可抵扣的时间 = 命中 token 数 × 该值。
                 # 由相邻桶差分得出（见 prefill_ms_per_token），与 elapsed/prompt 无关。
-                "prefill_ms_per_token": prefill_ms_per_token(sr["idle"]),
+                "prefill_ms_per_token": prefill_ms_per_token(idle),
                 "service_time_s": cell5k.get("elapsed_s"),
-                "by_prompt_size": sr["idle"],
+                "by_prompt_size": idle,
                 "by_concurrency": conc,
                 "decode_source": cell5k.get("decode_source"),
             },
@@ -132,15 +142,18 @@ def main():
                              (lat.get("concurrency") or {}).items() if key in row},
             ),
             "quality": {
-                "score": qr["quality_score"],
-                "by_task": (tasks["models"].get(key) or {}).get("by_task") or {},
+                # 有盲评就用既有口径；只跑了题库时用各族正确率的均值兜底
+                "score": q_score,
+                "score_source": ("quality.json 0.75客观+0.25盲评" if qr.get("quality_score") is not None
+                                 else ("by_task 均值（未做盲评）" if q_score is not None else "缺失")),
+                "by_task": by_task,
                 "task_accuracy": (tasks["models"].get(key) or {}).get("task_accuracy") or {},
-                "objective_accuracy": qr["objective_accuracy"],
-                "objective_correct": qr["objective_detail"]["correct"],
-                "objective_total": qr["objective_detail"]["total"],
-                "by_category": qr["objective_detail"]["by_category"],
-                "judge_norm": qr["judge_norm"],
-                "judge_dims": qr["judge_detail"]["dims"],
+                "objective_accuracy": qr.get("objective_accuracy"),
+                "objective_correct": (qr.get("objective_detail") or {}).get("correct"),
+                "objective_total": (qr.get("objective_detail") or {}).get("total"),
+                "by_category": (qr.get("objective_detail") or {}).get("by_category"),
+                "judge_norm": qr.get("judge_norm"),
+                "judge_dims": (qr.get("judge_detail") or {}).get("dims"),
             },
             "memory": {
                 "weights_bytes": weights,
@@ -233,13 +246,15 @@ def main():
     print("%-8s %8s %8s %8s %10s %9s %8s  %-11s %s" % (
         "model", "quality", "speed", "latency", "decode5k", "footprint",
         "ttft_ms", "modality", "contest/code/agent_text/agent_ocr"))
-    for key, m in sorted(models.items(), key=lambda x: -x[1]["quality"]["score"]):
+    for key, m in sorted(models.items(), key=lambda x: -(x[1]["quality"]["score"] or 0)):
         ta = m["quality"]["task_accuracy"] or {}
         def fmt(v):
             return " N/A" if v is None else "%.2f" % v
-        print("%-8s %8.3f %8.3f %8s %10.1f %8.1fGiB %8s  %-11s %s/%s/%s/%s" % (
-            key, m["decision"]["quality"], m["decision"]["speed"],
-            fmt(m["decision"]["latency"]),
+        def fmt3(v):
+            return "    N/A" if v is None else "%8.3f" % v
+        print("%-8s %8s %8s %8s %10.1f %8.1fGiB %8s  %-11s %s/%s/%s/%s" % (
+            key, fmt3(m["decision"]["quality"]), fmt3(m["decision"]["speed"]),
+            fmt3(m["decision"]["latency"]),
             m["speed"]["decode_5k_tps"] or 0,
             m["memory"]["footprint_bytes"] / 2 ** 30,
             ("%.0f" % m["latency"]["ttft_ms"]) if m["latency"].get("ttft_ms") else "   --",

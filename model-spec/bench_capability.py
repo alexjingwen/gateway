@@ -19,7 +19,7 @@ import urllib.request
 
 HERE = pathlib.Path(__file__).parent
 sys.path.insert(0, str(HERE))
-from spec_common import MODELS  # noqa: E402
+from spec_common import selected  # noqa: E402
 
 HOME = pathlib.Path.home()
 
@@ -83,13 +83,14 @@ def main():
     caps_gmlx, ev_gmlx = _gmlx_mmproj()
     caps_lanes, ev_lanes = _llama_mmproj()
     out = {}
-    for key, m in MODELS.items():
+    for key, m in selected().items():
         lane, host, mid = m["lane"], m["host"], m["id"]
         vision, tools = None, None
         ev_v, ev_t = "未知", "未知"
         if lane == "flash":
             vision, ev_v = caps_gmlx, ev_gmlx
-        elif host.startswith("http://127.0.0.1:11436"):
+        elif host.rstrip("/").endswith((":11434", ":11436")):
+            # 所有 Ollama 泳道都有 /api/show capabilities，不止第二实例
             caps, ev = _ollama_caps(host, mid)
             vision = (True if caps and "vision" in caps else
                       (False if caps is not None else None))
@@ -114,6 +115,17 @@ def main():
                 "tools": ev_t,
             },
         }
+    # 只测子集时并入已有结果：能力是硬约束，缺一条就退化成"未知→按名字猜"
+    if OUT.exists():
+        try:
+            prev = json.loads(OUT.read_text(encoding="utf-8")).get("models") or {}
+        except Exception:
+            prev = {}
+        if prev:
+            print("  并入已有 %d 条能力判定" % len(prev))
+            prev.update(out)
+            out = prev
+
     payload = {
         "schema": 1,
         "generated_at": datetime.datetime.now().isoformat(timespec="seconds"),

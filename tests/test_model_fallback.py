@@ -142,6 +142,10 @@ def start_gateway(stub_port, extra_env=None):
         "TG_BAD_MODEL_TTL": str(BAD_TTL),
         "TG_MIN_MAX_TOKENS_TEXT": "0",
         "TG_CONNECT_TIMEOUT": "3",
+        # 内存预算门控会按 /api/tags 的 size 把 120B 的 big-a 判成超限直接排除，
+        # auto 就永远试不到它，降级/熔断链路无从触发 —— 本测试只验 fallback
+        # 逻辑，与门控无关，显式关掉（ratio=0 即关闭，见 _auto_mem_filter）。
+        "TG_MEMORY_RESERVE_RATIO": "0",
     })
     if extra_env:
         env.update(extra_env)

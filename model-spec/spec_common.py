@@ -83,7 +83,51 @@ MODELS = {
         "gguf": [str(pathlib.Path.home() / "models/bench/Qwen3-4B-Q4_K_M.gguf")],
         "note": "llama-server 原生；-fa on -b 512 -ub 512",
     },
+    # ---- 通用型候选：本机 Ollama 原生，均带视觉 ----
+    "gemma4": {
+        "id": "gemma4:latest",
+        "label": "Gemma4 8B Q4_K_M (vision+audio)",
+        "host": "http://127.0.0.1:11434",
+        "lane": "gemma4",
+        "params_b": 8,
+        "quant": "Q4_K_M",
+        "gguf": [],
+        "note": "Ollama；caps=completion/vision/audio；131072 ctx",
+    },
+    "qwen38": {
+        "id": "qwen3.8:27b",
+        "label": "Qwen3.8-27B Q4_K_M (vision+tools)",
+        "host": "http://127.0.0.1:11434",
+        "lane": "qwen38",
+        "params_b": 27.3,
+        "quant": "Q4_K_M",
+        "gguf": [],
+        "note": "Ollama；caps=completion/vision/tools/thinking；262144 ctx",
+    },
+    "qwen25vl": {
+        "id": "qwen2.5vl:3b",
+        "label": "Qwen2.5-VL-3B Q4_K_M",
+        "host": "http://127.0.0.1:11434",
+        "lane": "qwen25vl",
+        "params_b": 3.8,
+        "quant": "Q4_K_M",
+        "gguf": [],
+        "note": "Ollama；128000 ctx；上一代视觉模型，作低价对照",
+    },
 }
+
+# 只测指定模型（逗号分隔的 key），空 = 全量。配合各 bench 的 merge 逻辑，
+# 加新模型时不必重跑已有四个（quality 全量一轮要一个多小时）。
+def selected():
+    raw = (os.environ.get("BENCH_ONLY") or "").strip()
+    if not raw:
+        return dict(MODELS)
+    want = [x.strip() for x in raw.split(",") if x.strip()]
+    bad = [x for x in want if x not in MODELS]
+    if bad:
+        raise SystemExit("BENCH_ONLY 含未知模型: %s（可选: %s）"
+                         % (", ".join(bad), ", ".join(MODELS)))
+    return {k: MODELS[k] for k in want}
 
 NO_THINK = {"chat_template_kwargs": {"enable_thinking": False}}
 

@@ -21,7 +21,7 @@ import time
 
 HERE = pathlib.Path(__file__).parent
 sys.path.insert(0, str(HERE))
-from spec_common import MODELS, chat  # noqa: E402
+from spec_common import selected, chat  # noqa: E402
 from bench_quality import answer_of, check  # noqa: E402
 
 # 推理模型常在 content 里先写推导再给结论；直接对整个回答取"最后一个数"
@@ -310,10 +310,10 @@ def selfcheck():
           flush=True)
 
 
-def run():
+def run(sel=None):
     out = {}
     vision = vision_models()
-    for key, m in MODELS.items():
+    for key, m in (sel or selected()).items():
         t0 = time.time()
         rows = []
         for sid, q, expected, kind in TASKS:
@@ -375,10 +375,22 @@ def run():
 
 
 def main():
+    sel = selected()
     print("=== 分任务族质量实测（%d 文本题 + %d OCR 题 × %d 模型）===" % (
-        len(TASKS), len(OCR_TASKS), len(MODELS)), flush=True)
+        len(TASKS), len(OCR_TASKS), len(sel)), flush=True)
     selfcheck()
-    models = run()
+    models = run(sel)
+    # 只测子集时并入已有结果：quality 全量一轮要一个多小时，加模型不该重跑老模型
+    path = HERE / "quality_tasks.json"
+    if len(sel) < len(__import__("spec_common").MODELS) and path.exists():
+        try:
+            prev = json.loads(path.read_text(encoding="utf-8")).get("models") or {}
+        except Exception:
+            prev = {}
+        if prev:
+            print("  并入已有 %d 个模型的质量结果" % len(prev), flush=True)
+            prev.update(models)
+            models = prev
     result = {
         "schema": 2,
         "method": {
@@ -407,7 +419,6 @@ def main():
         },
         "models": models,
     }
-    path = HERE / "quality_tasks.json"
     path.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
     print("saved", path, flush=True)
 
