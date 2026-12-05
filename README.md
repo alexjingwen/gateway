@@ -4,6 +4,8 @@
 
 - **服务端**：`token-gateway.py`（无第三方依赖，Python 3.10+）；看门狗实现独立在 `tg_watchdog.py`（413 行，零依赖，可直接搬到别的项目）
 - **auto 虚拟模型**：客户端把 `model` 设为 `auto`，由网关按**请求分档 + 多维加权**从本地池里挑最合适的模型（短问答走小模型、复杂任务上大模型，被占用时自动让位），免去手动切换。两个可用硬约束：`TG_AUTO_DEEP_ONLY` 让贵模型只在深度档参与、`TG_MODEL_PARAMS` 覆写参数量（详见 [auto 虚拟模型](#auto-虚拟模型自动分配)）
+- **运行时负载画像**：用量账本 v2 保留路由决策、延迟分段（prefill/TTFT）与前缀缓存收益，自动按 64MB 轮转、历史分片通读；`tools/access-report.py` 出模型画像表、漂移检查（实测 vs 离线基准）、迭代建议与机器可读 JSON，供自动调参/跑分复盘（详见 [运行时负载画像](#运行时负载画像账本-v2-与-access-report)）
+- **内存预算门控**：auto 在选模型**之前**按 `total×(1−reserve)`（默认预留 10%）排除会把统一内存逼进 swap 的候选，已驻留不计增量，全超限降级放行最小者——防的是 macOS"没报错但整机已经卡死"（详见 [内存预算门控](#内存预算门控在选模型之前排除而不是在-94-时熔断)）
 - **内置运行时看门狗**：上游模型服务（Ollama / gmlx）挂了由网关自己拉起，**不需要第二个守护进程**；判据是连续 N 次探测失败而非单次超时，有在飞请求时阈值自动翻倍（详见 [运行时看门狗](#运行时看门狗内置自愈)）
 - **配置样例**：`config.example.json`（真实 `config.json` 含密钥，被 `.gitignore` 排除）
 - **运维工具**：`mem-guard.mjs` + `com.user.memguard.plist`；`tools/` 下有 `rollback.py`（回滚到历史版本）、`fix-launchd.sh`（launchd 加作业 EIO 诊断）、`verify-watchdog.py`（真 kill 上游验证自愈）、`start-{gateway,flash}.py`（手动拉起）、`tools/start-{gateway,flash}.py`、`tools/fix-launchd.sh`；`deploy/dsh-self-heal.sh`（launchd 常驻巡检：服务补齐 + E2E 契约校验 + 每日真打探测，密钥从 `~/.dsh/env` 读，脚本内无 key）
@@ -33,6 +35,8 @@
 - [故障排查 / 常见问题](#故障排查--常见问题)
 - [运维细节（日志 / 权限 / 轮转）](#运维细节日志--权限--轮转)
 - [自测 / Tests](#自测--tests)
+- [运行时负载画像：账本 v2 与 access-report](#运行时负载画像账本-v2-与-access-report)
+- [内存预算门控：在选模型之前排除，而不是在 94% 时熔断](#内存预算门控在选模型之前排除而不是在-94-时熔断)
 - [变更记录](#变更记录)
 - [推送到 GitHub](#推送到-github)
 - [仓库来源 / Provenance](#仓库来源--provenance)
@@ -2120,9 +2124,9 @@ chmod 600 ~/.ollama-token-gateway/config.json \
 ```
 
 ### 轮转建议
-`usage.jsonl` 会随请求持续增长。服务端每次写入以**追加模式**打开，因此改名轮转是安全的（下次写入自动重建）：
+`usage.jsonl` 会随请求持续增长（真实流量下每天约 1.4 万行）。写入是**追加模式**打开的，改名轮转安全（下次写入自动重建）。v2 起**网关内置自动轮转**：单文件达到 `TG_USAGE_ROTATE_MB`（默认 64MB）就在下次写入前改名成 `usage-<YYYYmmdd-HHMMSS>.jsonl`，历史分片一律保留。额度统计（`_load_from_log`）与 `tools/access-report.py` 都按 `usage*.jsonl` 通配**通读所有分片**，所以轮转不丢历史、配额也不会在轮转后归零：
 ```bash
-# 手动 / 定时轮转
+# 手动 / 定时轮转（可选，内置轮转的兜底）
 mv ~/.ollama-token-gateway/logs/usage.jsonl \
    ~/.ollama-token-gateway/logs/usage.jsonl.$(date +%F)
 ```
@@ -2135,10 +2139,22 @@ mv ~/.ollama-token-gateway/logs/usage.jsonl \
 
 ### 日志格式示例（JSONL）
 
-**`logs/usage.jsonl`**（每次请求一行）：
+**`logs/usage.jsonl`**（每次请求一行）。v2 记录在 token 账之外，还带**路由决策、延迟分段与缓存收益**，供 `tools/access-report.py` 做负载画像与跑分复盘：
+
 ```json
-{"ts": 1730000000, "date": "2026-11-02", "time": "22:10:05", "api_key": "sk-ollama-abc...", "model": "gemma4:latest", "prompt_tokens": 8, "completion_tokens": 5, "total_tokens": 13, "elapsed_s": 1.23, "client_ip": "100.97.225.7", "stream": false}
+{"v": 2, "ts": 1730000000, "date": "2026-11-02", "time": "22:10:05", "api_key": "sk-ollama-abc...", "model": "gpt-oss:20b",
+ "prompt_tokens": 77, "completion_tokens": 55, "total_tokens": 132, "elapsed_s": 0.57, "client_ip": "100.97.225.7", "stream": false,
+ "req_model": "auto", "route": "auto", "upstream": "http://127.0.0.1:11436", "status": 200,
+ "hdr_s": 0.535, "ttft_s": 0.535, "task": "contest", "why": "文本请求；任务族 contest；…综合 0.706 择优",
+ "scores": {"quality": 0.84, "speed": 0.97, "quant": 0.17, "latency": 0.86, "cache": 0.0, "memory": 0.9, "contest": 0.84},
+ "cache_hit_tokens": 35123, "cache_saved_s": 24.8}
 ```
+
+- `route`：`auto`（网关代选）或 `explicit`（客户端点名）；`req_model` 是客户端原始请求的模型名
+- `hdr_s`：上游响应头到手耗时（= 网关排队 + 上游 prefill）；`ttft_s`：流式首字节（≈ 客户端看到的 TTFT）；两者只在 v2 记录里出现
+- `task`/`scores`/`why`：auto 的任务族判定、七维打分快照与择优理由；显式点名时为空
+- `cache_hit_tokens`/`cache_saved_s`：前缀缓存命中的 token 数与折算省下的秒数（见「会话粘性」）
+- v1 老记录（2026-08 起，15 万+ 条）没有这些键，读的时候按 `.get()` 兼容；`v` 字段区分版本
 
 **`mem-guard.log`**（越线告警，JSONL）：
 ```json
@@ -2303,10 +2319,48 @@ python3 tools/mem-watchdog.py --temp-table  # 不进回归：打印 水位→τ�
 
 > `test_timeout.py` 把静默预算压到 8s（生产 600s）以便快速跑完，断言针对**语义**而非具体秒数；`test_ctx_trunc.py` 会构造约 24 万字符的请求，单次约 10s。
 
+## 运行时负载画像：账本 v2 与 access-report
+
+规格（`model-spec/*.json`）是离线基准，但真实性能会随负载、显存压力、上游版本漂移——「离线跑分 50 t/s、实际只有 12 t/s」这类偏差只有运行时账本能发现。所以账本在 token 账之外保留三层运行时事实（见[日志格式示例](#运维细节日志--权限--轮转)的 v2 字段）：
+
+1. **路由决策**：`route` / `req_model` / `upstream` / `task` / `scores` / `why` / `switched_from`——auto 每次怎么选的、为什么，可完整复盘
+2. **延迟分段**：`hdr_s`（排队 + 上游 prefill）与 `ttft_s`（流式首字节）分开记，纯 decode 吞吐才能算准
+3. **缓存收益**：`cache_hit_tokens` / `cache_saved_s`——前缀粘性到底省了多少秒
+
+### 分析器 `tools/access-report.py`
+
+```bash
+python3 tools/access-report.py                 # 最近 7 天，人读表格
+python3 tools/access-report.py --days 1        # 只看今天
+python3 tools/access-report.py --model gpt-oss:20b   # 单模型深看
+python3 tools/access-report.py --json out.json # 机器可读（喂给自动调参/bandit）
+```
+
+输出四块：
+
+- **模型画像表**：请求数、成功率、hdr/ttft 中位数、decode 吞吐（p50）、端到端吞吐（eff）、p95、平均 prompt/输出 token、前缀命中率、综合运行分 `op`（口径与 auto 的 balanced 打分对齐：ok 40% + 速度 30% + 时延 20% + 缓存 10%）
+- **漂移检查**：实测 vs `model-spec` 离线基准，首响 >1.3× 或 decode <0.7× 标 ⚠️——出现即该重跑 `bench_latency` 或下调对应权重
+- **auto 降级统计**：`switch_reason` 聚合（不支持 tools / 不可用 / 熔断各占多少）
+- **迭代建议**：成功率 <90% 考虑移出 auto 池；p95 超长但输出极短 → 疑似思考链烧预算；前缀命中 >30% → 粘性策略有效；v2 记录里只被显式点名、从未被 auto 选中 → 检查该不该留在候选池
+
+两个口径约定（都来自真踩过的坑）：**decode 只用 v2 分段计时**——老记录拿 `elapsed` 硬扣会得出"flash 只有 11 t/s"的假结论（prefill 被算进了生成时间），没有分段宁可不给数；**"从未被 auto 选中"只对 v2 记录判**——v1 没有 `route` 字段。
+
+## 内存预算门控：在选模型之前排除，而不是在 94% 时熔断
+
+macOS 的统一内存被超卖时不会像 CUDA 那样报 OOM，而是压缩内存 + 写 swap——表现是整机卡顿、页面掉帧，"没报错但已经不可用"。所以 auto 在**选模型之前**按预算过滤候选，而不是等内存看门狗在临界水位动手：
+
+- `memory_reserve_ratio`（config `global`，或环境变量 `TG_MEMORY_RESERVE_RATIO`，默认 **0.10**）：预留比例，`cap = total × (1 − reserve)`。256GiB 机器即预留 25.6GiB；设 `0` 关闭门控
+- `TG_MEMORY_KV_BASIS_TOKENS`（默认 8192）：估算"新加载一个模型要占多少"时按这个上下文规模折算 KV。不用模型 max_ctx——262144 的 KV 是 65GB，按它算会把所有模型都判超限
+- **已驻留的模型不计增量**：它的占用已经在 used 里，再算一次会把自己判超限，表现为"内存一紧就把正在服务的模型踢掉"。判驻留只信真实证据——Ollama 读 `/api/ps`（`/v1/models` 列的是**全部已安装**模型，拿它当驻留会把门控变成摆设，实测 35% 预留都拦不住任何模型）；llama-server / gmlx 是常驻进程，端口可连即算已加载
+- 兜底：全部候选都超限时降级放行占用最小的一个，而不是直接 503
+
 ## 变更记录
 
 | 日期 | 提交 | 内容 |
 |---|---|---|
+| 2026-12-05 | 本次推送 | **用量账本升级 v2：运行时保留路由决策/延迟分段/缓存收益 + 负载分析器**。规格是离线基准，但真实性能随负载/显存压力漂移，只有账本能发现"离线 50 t/s 实际 12 t/s"这类偏差。①`record()` 升 v2（`v` 字段区分，老记录按 `.get()` 兼容）：`route`（auto/explicit）、`upstream`、`status`、`hdr_s`（响应头=排队+prefill）、`ttft_s`（流式首字节）、`task`/`scores`/`why`（auto 决策快照，含降级 `switched_from`）、`cache_hit_tokens`/`cache_saved_s`；埋点全 `getattr` 取值，异常路径、老 handler 复用都不炸。②账本**自动轮转**（`TG_USAGE_ROTATE_MB` 默认 64MB → `usage-<ts>.jsonl`），`_load_from_log` 通配通读所有分片——否则"轮转即丢历史"，日/月额度也会在轮转后突然归零。③新增 `tools/access-report.py`：模型画像表（ok%/hdr50/ttft50/decode/eff/p95/cache%/op 运行分）、漂移检查（vs model-spec，首响 >1.3× 或 decode <0.7× 标警）、auto 降级统计、迭代建议，`--json` 供自动调参/bandit 消费。两个口径教训写进了代码注释：老记录无分段计时**不能拿 elapsed 硬扣当 decode**（会得出"flash 11 t/s"假结论）；v1 无 `route` 字段不能判"从未被 auto 选中"。④顺带把此前只跑在生产、未入库的**内存预算门控**收进仓库：`memory_reserve_ratio`（默认 0.10）在**选模型之前**按 `total×(1−reserve)` 过滤候选，已驻留不计增量（Ollama 只信 `/api/ps`，`/v1/models` 列全部已安装模型、拿它当驻留会让门控变摆设——实测 35% 预留都拦不住），全超限降级放行最小者而非 503。⑤回归修复：内存门控会把 fallback 测试里 120B 的 big-a 判超限直接排除、熔断链路无从触发——测试显式 `TG_MEMORY_RESERVE_RATIO=0`（门控设计好的关闭开关）；`USAGE_ROTATE_BYTES` 改走 `_env_num`（env_guard 硬约束）。27/27 测试全绿。 |
+| 2026-12-04 | 本次推送 | **Ollama 实例上下文收敛到 32k，内存占用降三分之一**。发现"32k 配置从未生效"的真因不是配置丢了，而是**带 env 的实例被绕过**：`com.ollama.custom` 带着正确的 `OLLAMA_CONTEXT_LENGTH=32768` 绑在 `*:11434`（IPv6），但 Ollama.app 的 GUI 会 fork 一个**不带 env** 的 serve 绑 `127.0.0.1:11434`（IPv4），网关与 curl 全部落到它上面。杀掉会立刻重生（App 是再生源），而本机 `launchctl setenv` 无权限、`bootstrap/load` 恒 EIO、`submit` 是空壳、crontab 被 TCC 拦——四条路全试死。处置：bootout App 后台引导与重复实例，裸起 serve 显式注入 env 独占端口；`com.ollama.ollama` 设 `disabled` 防开机重抢；新增 `tools/start-ollama-main.py` 幂等护栏（**校验已驻留模型的 ctx**——只看"端口通"会把抢端口的野实例判成健康，这正是这次的坑），接进 maintain 30 分钟兜底。实测收益：`qwen2.5vl:3b` 同一份权重 6.18GB→**2.04GB**；11436 泳道 gpt-oss 14.05→13.26GB。32k 下的三模型实测：gemma4 TTFT 26ms/94.7 t/s（+3.45GB）、qwen3.8:27b `think:false` 有效（原生 2.6s/26tok，但**网关走 `/v1`，四种关思考参数全无效**，27B 因此移出 auto 池）、qwen2.5vl:3b 9.5ms/162 t/s 但保序去重答 `list(set)` 破序。另确认 ollama 自报 `size` 只算非 mmap 部分（gemma4 报 1.15GB、系统实际 +3.45GB、文件 9.61GB）——规划内存必须看系统 used 增量，最坏按文件大小预留。 |
+| 2026-12-05 | 本次推送 | **网关守护链修复：kill 后 38s 自愈（原先 30 分钟或永不）**。三条坑叠加：① config.json **不是热加载**（`cfg = _cfg` 只在启动时读一次），`memory_reserve_ratio` 写进去两天都没生效（日志一直报启动时的默认 35%）；② plist 的 `TG_AUTO_EXCLUDE` 与 config 是**叠加**关系，只改 config 释放不掉 gemma4/qwen2.5vl——清空后 auto 候选 5→6；③ supervisor 在沙箱里被拉起后，后续 spawn 子进程被 broker 掐死（`_BrokerProtocolError`），卡在 `3000: starting` 永不自愈。处置：重启网关让 0.10 生效；清空 plist exclude；supervisor 改由 **launchd 上下文**拉起（launchd → maintain 30min → `ensure-supervisor.py`），`ensure-supervisor.py` 升级三态判定（无进程拉起 / 心跳新鲜放行 / **心跳 >120s 判僵尸 TERM→KILL 收尸重启**——原先 pgrep 有输出就当健康，僵死的永远不被处理）；再挂面板进程（launchd KeepAlive 托管）每 30s 调 ensure 兜底。实测：supervisor 被杀 **22s** 恢复、网关被杀 **38s** 自愈、SIGSTOP 造僵尸 **150s** 判死收尸。验收坑记两条：本 shell 的 `pgrep` 对 launchd 域进程时灵时不灵，验收要看 decide 日志的 pid/心跳/端口；supervisor 刚起有 150s 宽限期（`WD_GRACE_S`），此时网关同时挂着会白等。 |
 | 2026-12-04 | 本次推送 | **会话粘性（前缀缓存亲和）：已经读入的上下文不再被换模型重算一遍**。上游都按 token 前缀复用 KV，而原打分每轮都从零挑「当轮最优」——agent 续写时请求只是多了一条消息，却可能被判给另一个模型，整段 15k 上下文重算一次要多花 6~14 秒（`speed.prefill_ms_per_token` 由相邻桶差分实测：flash 0.949ms/token、mid 0.434、light 0.451、gptoss 0.401）。① 新增 `PrefixCacheIndex`：前缀按 message 边界累积哈希 `h_k = H(h_{k-1}‖H(msg_k))`（续写时 `h_{N-1}` 正好命中上一轮末端），`tools` 定义做盐，键为 `(模型, 上游)`（同名两实例 KV 不通用），只有成功且上游回报 `prompt_tokens` 的请求才登记，命中量按 15min 半衰期折扣（上游可能已换掉 KV）。② 命中折算成秒后同时进 `speed`（有效耗时 = 冷启 − 抵扣）与新增的 `cache` 因子（`saved/(saved+3s)` × 竞争力折扣 `min(1, 最快/自身)`，本机权重 0.15 / 急需档 0.08）；`latency` 改为请求感知 `τ/(τ+TTFT+未命中的 prefill)`——15k 冷启的 TTFT 是 6~14 秒，静态 TTFT 分对此完全无感。③ 两条保护：迟滞（与最优候选有效耗时差 ≤2s 就留在原模型）、短排队（原模型只是在飞 1 个请求且能省 ≥2s 时宁可等它）；**急需请求不参与**（实时场景等不起）。④ 顺带修掉「同名模型挂两个上游」的幻影候选：候选池按模型去重、保留 `_resolve_upstream` 真会用的那个，否则前缀缓存会记到一个没跑过这份 KV 的实例上（实测 old 日志报 11434、实际发 11436）。真机验证：同前缀三轮 `cached=3694/3708`（99.6%）、`elapsed 1.81s → 0.40s → 0.10s`，日志打印「前缀命中 3691tok，省 1.5s」。模拟（会话制负载、8 种子）：4 并发会话 prefill **−29%**、换模型 −67%；8 会话 prefill **−16%**、平均时延 **−8.0%**、p95 −8.0%、最坏 −13.7%、质量 +0.6pp；单会话无差异（本来就不乱跳）。`/api/admin/status` 增 `prefix_cache` 观测；`TG_AUTO_WEIGHTS="cache=0"` 可整体关闭。新增 `tests/test_prefix_affinity.py` 22 项，全仓 27 个测试文件 0 失败。 |
 | 2026-12-04 | 本次推送 | **auto 的质量与速度改为实测四维 + 能力硬约束**。①`quality` 不再用参数量代理，改读 `model-spec.json` 里**按任务族分测**的客观正确率（`contest`/`code`/`agent_text` 各 50 题、`agent_ocr` 24 张合成截图），`_auto_req_task()` 按工具名与正文关键词判族（优先级 `agent > code > contest`），带图升级为 `agent_ocr`。扩样暴露了旧结论的噪声：12 题时「4B 竞赛最强」在 30 题时即被推翻（0.83→0.73）。②新增 **能力维度**（`bench_capability.py`）：`vision` 由 `mmproj` 挂载、`/api/show` capabilities 与真实带图请求探测三方交叉确认，作为**硬约束**参与过滤而非加权分数；旧 `_auto_is_vlm()` 只按名字含 `vl/vision` 判断，而本机 flash 名字不含视觉关键字、实际挂了 `mmproj`，带图请求因此被判给文本模型、图片在网关侧被丢弃。③新增 **`latency` 因子**（`bench_latency.py`：TTFT 中位数/p95、短输出端到端、并发 TTFT）。它与 `speed` 排序并不一致——flash 的 decode 有 50 tok/s，TTFT 却 619ms（p95 1476ms、并发 1897ms），而 30B-A3B 只有 22ms，用长上下文吞吐代表实时性会得出反向结论。④**急需标记**：`latency` 常驻但默认权重 0（不改变现网路由），请求侧显式打标（`X-Gateway-Urgent: 1`、`X-Gateway-Priority: latency` 或 body `urgent/priority/latency_priority`）才切到 `auto_weights_urgent`（latency 0.45 主导），私有字段转发前剥离。实测 21k 字符深度请求由 122B 改走 30B-A3B。⑤规格工具链入库 `model-spec/`（含 24 张可复现截图与生成脚本 `make_agent_ocr_fixtures.swift`，Pillow 不可用故走 Swift + CoreGraphics）；上游 5xx 重试 2 次后仍失败则该样本不进分母，面板标注 `⚠N 上游错`。⑥`spec_common.py` 的硬编码网关 key 改为 `TG_API_KEY` 环境变量或本机 `.key`（600，被 `*.key` 挡住），与 11-22 的密钥外置口径一致。权重按实测调整为 `tier 0.35 / quality 0.20`（原 0.50 / 0.05），带图请求走 `agent_ocr` 单一候选。 |
 | 2026-11-23 | 本次推送（二） | **两处保守修正：探测端点与 3000 的守护归属说明**。①`tg_watchdog.probe()` 原先只打 `/v1/models`，而 Ollama 每次列举模型都会解析元数据，对缺 `tokenizer.chat_template` 的模型（本机 `gemma4:latest`）打一条 WARN——10s 一次巡检即 **7000 条/天，占 `ollama-lane.log` 的 48%**，真告警被淹。改为依次探 `/health` → `/api/version` → `/v1/models`，**任一 2xx 即健康**：这个判据是对旧判据（只看 `/v1/models`）的**严格超集**，不会因为换端点把健康实例判死（那会触发自杀式重启，2026-11-12 踩过）；4xx/5xx 视为"该后端没这个端点"继续试下一个，连接层失败直接返回。实测：8090/11437/11438 命中 `/health`、11434/11436（Ollama）命中 `/api/version`，改后 120 秒内新增 WARN **0 条**（改前 12 条）。②`resolve_targets()` 里"3000 让给 launchd"的日志从 `warn` 降为 `info`：plist 常驻 `~/Library/LaunchAgents`，`bootout` 只活到下次重启，重启后 job 会自动装回来（本次实测 `state=running`、`runs=1`、`never exited`），所以"让出"是稳态而非异常。**让路逻辑保留**——万一 job 被移除，`_launchd_owns_gateway()` 变 False，supervisor 会自动把 3000 收回来守，不会出现无人管。回归：`test_watchdog` 全过、`supervisor --selftest` ALL PASS（且不污染生产日志）、`flash_runtime 33`、`model_list_cache 19/19`、`env_guard 21/21`、`serial_lock 26`、`model_fallback 21/21`。 |
