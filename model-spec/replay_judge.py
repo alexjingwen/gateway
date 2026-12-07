@@ -30,6 +30,9 @@ def main():
     kinds = {r[0]: r[3] for r in B.TASKS}
     kinds.update({r[0]: r[4] for r in B.OCR_TASKS})
     kinds.update({r[0]: r[3] for r in B.AGENT_INSTR_TASKS})
+    # 题库改过答案（例如修正错键）时，明细里的 expected 会过期：以题库为准
+    exp_of = {r[0]: r[2] for r in B.TASKS}
+    exp_of.update({r[0]: r[3] for r in B.OCR_TASKS})  # OCR 元组是 (id, 图, 题干, 答案, kind)
 
     trunc, flips = [], []
     for mk, mv in qt["models"].items():
@@ -40,6 +43,7 @@ def main():
             if kind is None or kind == "toolcall":
                 continue
             ans = r.get("answer") or ""
+            r["expected"] = exp_of.get(r["id"], r["expected"])
             new = bool(check(ans, r["expected"], kind))
             if len(ans) >= CAP:
                 trunc.append((mk, r["id"], r["ok"], new))

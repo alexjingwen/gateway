@@ -16,16 +16,14 @@ import urllib.request
 sys.path.insert(0, str(pathlib.Path(__file__).parent))
 from spec_common import (MODELS, SPEC_PATH, all_process_rss, dir_size_bytes,
                          kv_bytes_per_token, listener_pid, read_gguf_meta,
-                         rss_of_pid, selected)
+                         rss_of_pid)
 
 CTX = {
     "flash": 131072,   # gmlx 配置；受实测限制，见 spec 备注
     "gptoss": 131072,
     "mid": 32768,
     "light": 32768,
-    "gemma4": 131072,
-    "qwen38": 262144,
-    "qwen25vl": 128000,
+    "qwen4": 32768,
 }
 
 
@@ -44,12 +42,10 @@ def main():
     top_rows = [{"pid": p, "name": n, "gib": round(b / 2 ** 30, 3)}
                 for p, n, b in top]
 
-    for key, spec in selected().items():
+    for key, spec in MODELS.items():
         rec = {"label": spec["label"], "id": spec["id"]}
         # --- 权重字节 ---
-        # Ollama 泳道的权重在 blob 里、/api/show 无尺寸，走 /api/tags；
-        # 多个实例同一端口段（11434/11436）都适用，不只 gptoss。
-        if spec["host"].rstrip("/").endswith((":11434", ":11436")):
+        if key == "gptoss":
             try:
                 d = ollama_show(spec["host"], spec["id"])
                 # Ollama 的 /api/show 不含 blob size，用 /api/tags 的 size（精确字节）
@@ -103,7 +99,7 @@ def main():
                 "kv_heads": meta_keys.get(arch + ".attention.head_count_kv"),
                 "head_dim": meta_keys.get(arch + ".attention.key_length"),
             }
-        elif not spec["gguf"]:
+        elif key == "gptoss":
             kv = rec.get("ollama_arch", {}).get("kv_bytes_per_token")
             rec["kv_bytes_per_token"] = kv
             rec["kv_source"] = "ollama /api/show model_info, f16 K+V"
@@ -128,13 +124,6 @@ def main():
 
     SPEC_PATH.parent.mkdir(parents=True, exist_ok=True)
     path = SPEC_PATH.parent / "memory.json"
-    if path.exists() and len(out) < len(MODELS):
-        try:
-            prev = json.loads(path.read_text(encoding="utf-8")).get("models") or {}
-        except Exception:
-            prev = {}
-        prev.update(out)
-        out = prev
     json.dump({"schema": 1, "top_rss": top_rows, "models": out},
               open(path, "w"), indent=2, ensure_ascii=False)
     print("saved", path)

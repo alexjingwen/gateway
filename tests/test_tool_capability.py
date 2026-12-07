@@ -260,7 +260,12 @@ def main():
     print("\n-- 4. 能力接口不可用（老版本 Ollama）：靠上游 400 反馈学习并换模型 --")
     SHOW_MODE = "404"
     stub2, stub_port2 = start_stub()
-    proc2, d2, port2 = start_gateway(stub_port2, auto_quality=[SMALL])
+    # 本场景要构造"先试小模型、被 400 打回、再换大模型"的局面。2026-12-07 起网关多了
+    # 一道尺寸门槛（带 tools 的请求不往 <7B 的模型上派，默认 TG_TOOL_MIN_PARAMS_B=7），
+    # 3.8B 的 smal 会在候选阶段就被摘掉、根本走不到 400 学习路径。这里把门槛关掉，
+    # 专门验证"能力接口不可用时靠上游反馈学习"这条独立机制；门槛本身见 README。
+    proc2, d2, port2 = start_gateway(stub_port2, auto_quality=[SMALL],
+                                     extra_env={"TG_TOOL_MIN_PARAMS_B": "0"})
     try:
         SEEN.clear()
         st, txt = chat(port2, dict(with_tools, model="auto"))

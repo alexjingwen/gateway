@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "probe": [
+    {
+      "tag": "1 干净态",
+      "decode": 108.7,
+      "prefill": 2010.3,
+      "sys_avail_gib": 118.03
+    },
+    {
+      "tag": "2 flash15k 之后立刻",
+      "decode": 112.4,
+      "prefill": 2090.1,
+      "sys_avail_gib": 58.67
+    },
+    {
+      "tag": "3 静置 25s 后",
+      "decode": 108.8,
+      "prefill": 2073.8,
+      "sys_avail_gib": 100.48
+    },
+    {
+      "tag": "4 双次 15k 后",
+      "decode": 112.5,
+      "prefill": 2077.4,
+      "sys_avail_gib": 61.04
+    }
+  ],
+  "hypothesis": "A=测量污染 / B=配置或实现变化"
+}

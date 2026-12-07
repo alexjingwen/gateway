@@ -336,7 +336,7 @@ TG_AUTO_TIER_LIGHT_CHARS=600
 
 | 任务族 | 题量 | 输入形态 | 说明 |
 |---|---|---|---|
-| `contest` | 100 | 纯文本 | 竞赛解题：数论、组合、概率、图论、递推、Catalan/错排/容斥、算法计数 |
+| `contest` | 120 | 纯文本 | 竞赛解题：数论（模幂/模逆/CRT/欧拉函数）、组合（Catalan/错排/容斥/隔板）、概率与期望、图论（Cayley/正则/二分图）、DP（背包/爬楼梯/LIS/LCS/编辑距离）、字符串（KMP/最小周期）、算法计数 |
 | `code` | 100 | 纯文本 | 代码工程：语言语义、调试、复杂度、SQL/Docker/Git/HTTP、异步与异常 |
 | `agent_text` | 150 | 纯文本 | 网页操控的**文本场景**：90 题 DOM/CSS/XPath、shadow DOM、无障碍树、表单、遮罩拦截、坐标决策 + 60 题 `agent_instr`（指令在前、4 条注入在后、须选对工具） |
 | `agent_ocr` | 48 | **真实图片**（合成截图） | 视觉接地的网页操控：验证码、按钮、勾选态、图表读数；后 24 题专测**精确读数**（小数位、负号、千分位、欧洲小数逗号、前导零、包围盒几何、多列定位） |
@@ -1307,6 +1307,12 @@ curl -s -X POST http://127.0.0.1:11434/api/generate \
 |---|---|---|---|---|
 | `mid` | Qwen3-30B-A3B Q4_K_M | `qwen3-30b-a3b` | 11437 | 18.56 GB |
 | `light` | Qwen3-4B Q4_K_M | `qwen3-4b` | 11438 | 2.50 GB |
+| `qwen4` | Qwen4-35B-A3B UD-Q4_K_XL（视觉） | `qwen4-35b-a3b` | 11439 | 36.24 GB |
+
+> `qwen4` 泳道必须用**新版 llama.cpp**：Homebrew 的 b10360（2026-08）不认 Qwen4 的
+> Gated DeltaNet + QSA 架构，加载直接报 unknown architecture。现用的是 Ollama 0.40.21
+> 官方包里的 `llama-server`（commit 59b716523），解到 `~/.local/ollama-qwen4/bin/`，
+> 由 `tools/start-local-lanes.py` 按泳道指定二进制。
 
 启动参数：`-c 32768 -np 1 -fa on -b 512 -ub 512 --jinja`。**刻意不加 `--no-warmup`**：
 首请求会吃 6.10s 的 Metal kernel 编译，改为启动期预热后降到 0.41s。
@@ -1314,6 +1320,46 @@ curl -s -X POST http://127.0.0.1:11434/api/generate \
 为什么不用 Ollama 托管：它的兼容层不接受 `-fa on -b 512`，且 Qwen3 在其下默认开 MTP draft 与
 thinking —— 27B 从 30.0 tok/s 掉到 12.5 tok/s。原生 `llama-server` 保留全部参数，A3B 实测
 107–109 tok/s（Q4_K_M、24 token 短答）。
+
+#### 五泳道可复现实测（2026-12-06 18:00，分块设计 / 三档上下文）
+
+`model-spec/bench_truth.py`：每条泳道连续跑一个块（块间静置 8 s，块内首轮作预热丢弃），
+1k/5k/15k 三档各 3 个有效样本；每次请求带随机前缀破坏 prompt cache。
+decode/prefill 以引擎自报为准（llama.cpp `timings` / Ollama `eval_duration`），
+同时用逐 token 流式墙钟交叉验证 —— 五条泳道偏差全部 **≤1.9%**，说明计时本身无系统性误差。
+
+| 泳道 | decode 1k / 5k / 15k (tok/s) | prefill 1k / 5k / 15k | TTFT 短/5k/15k | 峰值驻留 | 权重文件 |
+|---|---|---|---|---|---|
+| `light` (4B) | **138.9 / 119.3 / 90.9** | 1836 / 1593 / 977 | 82 ms / 3.34 s / 16.0 s | 15.27 GiB | 2.33 |
+| `gptoss` (20B MoE) | **119.1 / 113.3 / 104.1** | 2328 / 2180 / 1779 | 133 ms / 3.06 s / 11.1 s | 23.16 GiB | 12.85 |
+| `mid` (30B MoE) | 97.8 / 87.2 / 69.8 | 1662 / 1518 / 966 | 113 ms / 3.46 s / 16.2 s | 12.95 GiB | 17.28 |
+| `qwen4` (35B MoE) | 71.7 / 72.8 / 70.0 | 1471 / 1459 / 1239 | 163 ms / 3.14 s / 11.0 s | 35.63 GiB | 33.75 |
+| `flash` (122B dense) | 50.4 / 49.8 / 42.4 | 858 / 922 / 921 | 325 ms / 5.03 s / 14.9 s | 17.0（实测） | 104.53 |
+
+五条读法（每一条都踩过坑）：
+
+1. **不要用"交错轮转"测 tok/s**。原设计是五条泳道逐轮轮转，结果 15k 档出现单调下降
+   （gptoss 84 → 55.6 → 50.9）。专设探针（`probe_drift.py`）证明不是热节流：
+   单泳道连续 8 次 5k 是**越跑越快**（88.8 → 104），静置 4 min 后达到 113.5。
+   改成"按泳道分块 + 块间静置"后，同一档位的 CV 全部落到 3% 以内。
+   交错测得 15k gptoss 只有 53，分块测得 104 —— **跨泳道切换会额外吃掉最多 2 倍**，
+   这是真实存在的代价（权重/KV 在 unified memory 里互相挤），但它属于"调度开销"，
+   不该混进模型能力值。`bench_truth.py --blocked` 是能力值，交错值留作切换代价参考。
+2. **长上下文排名会翻转**。5k 档 light(119) > gptoss(113) > mid(87) > qwen4(73) > flash(50)；
+   15k 档 gptoss(104) 反超 light(91)。只按 5k 排序会把长上下文最快的模型排到第二。
+3. **TTFT 必须用"全新 prompt"测**。旧 `latency.json` 里 mid 的 22.1 ms 是 prompt cache
+   命中后的值：同一短 prompt 连发三次是 271 → 22.5 → 20.8 ms，换成三个不同 prompt 则是
+   107/107/109 ms。线上请求互不相同，正确值是 **113 ms**。该表已按冷 prompt 重写。
+4. **gptoss 的 53.3 至此可以定案**：它是"交错/孤立单次 + 仅 2 个样本"的产物，
+   同一目录下还同时存在 `speed.log` 的 38.9、`speed.json` 的 65.65（墙钟含 prefill）
+   和 spec 的 53.3 三个互不一致的数。现行可复现值 **113（5k）/104（15k）**。
+5. **内存峰值必须实测，且口径分开**：`max(RSS, phys_footprint)` 三档取最大。
+   - MoE 用实测：`mid` 权重 17.28 GiB 但峰值只驻留 12.95（未路由的专家不 touch）；
+     `gptoss` 峰值 23.16 高于 `/api/ps` 的 12.35（后者只算 VRAM，不含 mmap 权重页）；
+   - dense 取权重：`flash` 的 104.53 GiB 是容量需求，进程只报 17 GiB 是因为权重按需 page-in；
+   - `flash` 跑 15k 时整机可用内存会掉到 36.8 GiB。今天 17:31 就是在这个状态下
+     触发 supervisor 内存保护（94.7%），backend 被 `stop_backend` 杀掉 —— 不是模型崩溃。
+     `bench_truth.py` 现在每次请求前做可用内存预检，低于阈值直接跳过并记录，不再让进程被杀。
 
 **只加泳道不会生效**：`TG_LANES` 里的上游原先根本没进 `auto`，四处同源缺陷，漏一处就前功尽弃：
 
@@ -2358,11 +2404,38 @@ macOS 的统一内存被超卖时不会像 CUDA 那样报 OOM，而是压缩内�
 - **已驻留的模型不计增量**：它的占用已经在 used 里，再算一次会把自己判超限，表现为"内存一紧就把正在服务的模型踢掉"。判驻留只信真实证据——Ollama 读 `/api/ps`（`/v1/models` 列的是**全部已安装**模型，拿它当驻留会把门控变成摆设，实测 35% 预留都拦不住任何模型）；llama-server / gmlx 是常驻进程，端口可连即算已加载
 - 兜底：全部候选都超限时降级放行占用最小的一个，而不是直接 503
 
+### 驻留判定：这一单要不要先把权重搬进内存（2026-12-07）
+
+预算门控只回答"装不装得下"，不回答"要不要装"。后者是选模型的一条独立成本，拆成两笔账：
+
+| 账 | 落在哪 | 口径 |
+|---|---|---|
+| 这一次要多等多久 | `t_eff` → speed 因子 | 冷加载秒数（`memory.load_s` 实测）叠在推理耗时上 |
+| 这次让系统付出什么 | `resident` 因子（默认权重 0.10） | 已在内存 **1.00** / 冷加载但装得下 **0.75** / 冷加载且要换出别人 **0.35** |
+
+- **实测加载耗时**（`model-spec/bench_load.py`，冷 TTFT − 热 TTFT，同一条 `num_predict=8` 请求）：`gpt-oss:20b` **1.8s**、`gemma4:latest` 3.09s、`qwen2.5vl:3b` 2.68s、`qwen3.8:27b` **12.57s**（页缓存热时 4.7s，路由取悲观值）。gmlx / llama-server 那四条泳道记 **0**——常驻进程端口一通权重就在内存里，硬给它们编一个加载耗时会反过来压低唯一"永不冷加载"的 122B。
+- **真机对照**（同一 prompt，把 gpt-oss 从卸载状态加载起来前后）：
+
+  | 状态 | resident | speed | 综合分 | 墙钟 |
+  |---|---|---|---|---|
+  | 冷（需加载 1.8s） | `0.75[cold 1.8s]` | 0.83 | 0.704 | 2.13s |
+  | 热（已驻留） | `1.00[hot]` | 0.97 | 0.759 | 0.89s |
+
+  决策行末句直接写「gpt-oss:20b 需冷加载 1.8s」，不用翻 `/api/ps` 才知道为什么这次慢了。
+- **不做一刀切**：深度档 122B 在 tier+quality 上领先 0.26 分，12.6s 的加载压不过来（长任务等 12 秒换 40% 正确率划算）；同档同类的 20s 加载则会老老实实让位给已在内存的那个。7 节测例见 `tests/test_resident.py`。
+- 池内全 hot 或全 cold 时该维度恒定，自动从分子分母剔除（与 quant 同一机制），不稀释分数。`TG_AUTO_WEIGHTS`/`config global.auto_weights` 的 `resident` 设 0 即整体关闭。
+- 顺带修掉一个潜伏缺陷：`_loaded_models_cached` 原先全局单缓存、不按 host 集合分键，候选池换成另一批上游时会拿旧答案（把常驻泳道的模型判成"没加载"），内存门控随即把它摘掉。
+
 ## 变更记录
 
 | 日期 | 提交 | 内容 |
 |---|---|---|
-| 2026-12-06 | 本次改动 | **三族题量翻倍 + 判据精确化：把"答对但判错"从分族分里挤出去**。①题量：contest 50→**100**、code 50→**100**、agent_ocr 24→**48**（总 274→**398**），agent_text 保 150。contest 新增数论/组合/图论/Catalan/错排/容斥，code 新增语言语义（`5//-2`、`-7%3`、`bool(0.0)`）/SQL/Git/Docker/HTTP/JS 隐式转换；新增 24 张 OCR 图专测**精确读数**（小数位、负号、千分位、欧洲小数逗号 `€ 89,90`、前导零 `09:05`、`6.02e23`、包围盒 `(320,120)-(480,240)` 求宽度、多列表格定位"第 3 行第 2 列"、相似数字干扰）。②**新题答案不靠手写**：`validate_bank.py` 用枚举/公式独立复算 contest51-100，code 表达式题在同脚本里真跑 Python 求值比对，40 题实跑 + 50 题复算全部对上（抓出一处笔误：`'a'.join(['x','y'])` 是 `xay` 不是 `axy`）。③**判据改为 `precise_check.py`**（原 `task_check` 先全文兜底再看结论行）：number 改成结论优先——模型写出"答案是 X"就只认 X，正文里的数字不再能救回错误结论；choice 需作答标记，出现 2 个以上 `A.` 编号视为**复述选项、未作答**；exact 带词边界（"不是 object" 不再 endswith 命中）并支持 markdown 代码块里单独成行的答案；contains 的纯数字必须独立出现（"150" 不命中 "1500"，"1/6" 不命中 "11/60"）、引号不计差异（`grep "error"` = `grep error`）、**LaTeX 分数还原**（`\dfrac{3}{8}` → `3/8`）。④改判据后**不重跑模型**，用 `replay_judge.py` 对已落盘明细（answer 存到 1200 字，实测无一条触顶）重判：27 行由"错"修正为"对"，**全部是 LaTeX 分数题**——这是上一版判据的系统性偏差，各模型 contest 被压低了 5~10 个百分点。⑤结果（correct/total）：flash contest **0.84**(84/100)、code 0.98、agent_text 0.92(138/150)、agent_ocr **0.9583**(46/48)；gpt-oss contest **0.95**(95/100)、code 0.99、agent_text **0.72**(108/150，工具题只有 24/60，注入诱导下比上轮 0.55 更差，属采样波动)；mid 0.66/0.88/0.76；light 0.80/0.84/0.7667。**结论变了**：数学/代码 gpt-oss 反超 122B flash（0.95 vs 0.84、0.99 vs 0.98），agent_text 仍是 flash 领先（0.92 vs 0.72）。⑥网关按 mtime 重载已验证：`🎲 auto → gpt-oss:20b（任务族 contest；…[contest=0.95]）`。复现：`python3 make_agent_ocr_fixtures.swift && python3 validate_bank.py && python3 bench_quality_tasks.py`，判据回归 `python3 test_precise_check.py`（45/45，旧判据在其中错 15 条）。 |
+| 2026-12-07 | 本次推送 | **四项路由/守护决策落地**。①**cache 因子权重归零**：前缀复用的收益已经通过 `t_eff = t_full − saved` 进到 speed，再给 0.15 的独立因子等于同一件事计两遍；后果是正反馈锁定——≥32k 的 95 次请求里 93 次给 flash，而 flash 在 15k 档只有 46 tps（五条泳道最慢）。缓存省 14s 在 cache 因子上值 0.82×0.15，在 speed 上只值 0.019，量级差 6 倍，慢模型靠存量缓存就能自我加固。`AUTO_WEIGHTS`/`AUTO_WEIGHTS_URGENT`/线上 config 三处同时置 0，prefix cache 索引与"省了 X 秒"的日志保留。②**带 tools 的请求加尺寸门槛** `TG_TOOL_MIN_PARAMS_B=7`：支持 tools ≠ 能可靠调用。实测 12-06 一条 14k 带工具请求退到 qwen3-4b——18.9s、speed 0.46、latency 0.05，重跑一轮比等 20 秒贵。候选池在能力过滤之后再按参数量过滤，无替代时仍放行（不谎报无候选），日志写明"排除 N 个 <7B 模型"。③**supervisor 从 3 个目标扩到 5 个**：补 `:11437`(mid) / `:11438`(light)；此前这两条泳道只由 start-local-lanes 起、没有任何进程守着，死了只表现为"候选少一个"，自动路由照常工作、日志不报错（11-23 静默缺位 19.5 小时就是这么来的）。重启映射按泳道名走 `start-local-lanes.py --lane <name>`，与脚本里的 LANES 保持单一事实来源。**真机验证**：`kill -15` light 的 pid → 150s 宽限期后判死 → 自动拉起 → 10s 内 `restarting → healthy，累计重启 1 次`。④**qwen4 停机回收 12.9 GiB**：10 天 6292 次 auto 请求里 0 命中（它被 flash 全面压制：contest 0.74 vs 0.81、code 0.95 vs 0.98、agent_text 0.85 vs 0.92），历史 6 次 explicit 全是我自己的测试。从 plist 的 `TG_LANES` / `TG_LANE_NO_KEEPALIVE` 摘掉，权重与脚本保留，需要时 `start-local-lanes.py --lane qwen4` 一条命令回来。顺带 `log-audit` 的 [4] 节按实际权重标注（`权重 0` / `池内恒定已剔除`），不再把关闭的维度报成"权重白占"。全仓 **31/31** 通过；`test_tool_capability` 场景 4 显式关掉尺寸门槛以继续覆盖"400 反向学习"路径。 |
+| 2026-12-07 | 本次推送 | **日志体检第二轮：一个泄露面、三个静默错判**。①**明文 key 落盘**：127 天 15.7 万行账本把 `sk-ollama-<32hex>` 原样写进 `usage.jsonl`（每条 307B 里 58B 是钥匙），日志一被分享/打包/上传就等于交出调用权；网关 stdout 的 `📊 Key:sk-...` 另积了 16,046 处。改为统一走 `_key_id()`（前 12 位 + 6 位 sha256，幂等、够现有 `startswith(key[:8])` 过滤、同前缀不同 key 可分），**配额字典/账本/恢复三处必须同一函数**，否则重启后键对不上、日额度从 0 重新开始；新增 `tools/scrub-usage-keys.py` 清洗历史（`os.replace` 原子替换——写入方每条 `open(...,'a')` 重开文件，替换后自然写新 inode；stdout 用 `r+b`+`truncate` 保 inode）。实测 15.7 万行全脱敏、46.2→40.7 MiB、明文 0。②**`do_GET` 的 `_auto_resolved` 未初始化**：`/v1/models` 这类 GET 走共享代理路径、到不了 `do_POST` 的初始化行，`AttributeError` 直接 500（日志实测 3 次，客户端只看到 500）→ 改成类级默认值。③**`/api/ps` 超时被当成"不是 Ollama"**：随后回落 `/v1/models`，而 Ollama 那里返回的是**全部已安装**模型，一次生成中的超时就能把整池候选标成"已驻留"、内存门控静默失效；现在只有 404/405 才回落，超时归 degraded：不回落、保留上一轮答案、TTL 缩到 3s 重试（否则一次超时会让驻留模型白算 1.8s 冷加载，实测出现过"墙钟 0.59s 却记 cold 1.8s"）。④**cache 恒定维度没剔除**：整池零命中时 `cache` 仍按 0.15 权重进分母，把所有分数恒定压掉 11.5%（日志里 cache 近零占比 100%）→ 与 quant 同样只在"整池一致"时剔除；同一条请求 综合 **0.786 → 0.894**，明细不再出现 `cache=0.00`。⑤**体检脚本自身三处误报**：轮转状态硬编码 `False`（明明已接进 maintain-gateway.sh）、`[6]` 无数据时整段消失导致编号跳到 `[7]`、脱敏统计只看 `sk-` 前缀把脱敏行又数成明文 → 全部修掉并新增 `[9] 账本敏感信息` 节。新增 `tests/test_audit_fixes.py`（6 节 22 项），全仓 **31/31** 通过。 |
+| 2026-12-07 | 本次推送 | **选模型时把"要不要加载进内存"算进去**。原先只有内存预算门控管"装不装得下"，冷模型在打分上和常驻模型一模一样——一个刚被 Ollama 换出的 27B 看起来和正在跑的 30B 同样可用。①**先测真实加载耗时**：新增 `model-spec/bench_load.py`，用"冷请求 TTFT − 紧接着的热请求 TTFT"扣掉生成段（`num_predict=8`，`gpt-oss` 用 1 个 token 会把预算全花在 reasoning 上、测不到出字时刻）：gpt-oss:20b **1.8s**、gemma4 3.09s、qwen2.5vl 2.68s、qwen3.8:27b **12.57s**（页缓存热时 4.7s，取悲观值；结果落 `load-bench.json` 并可 `--write` 回写 spec 的 `memory.load_s`）。常驻泳道（gmlx / llama-server）记 0 并写明依据——端口一通权重就在内存里，不存在冷加载路径。②**两笔账分开记**：加载秒数进 `t_eff`（speed 因子据此和别的候选比"这次实际等多久"），换出代价进新增的 `resident` 因子（已在内存 1.00 / 冷加载装得下 0.75 / 冷加载且要换出别人 0.35，默认权重 0.10、急需档 0.05）。合成一个数会把"等 12 秒"和"挤掉别人"重复计价。③**判定只看证据**：Ollama 信 `/api/ps`，常驻上游端口可连即算已驻留；`_model_in_loaded` 容忍 tag 省略但不做同族前缀猜（`qwen3-4b` ≠ `qwen3-30b`）。④**顺带修掉潜伏缺陷**：`_loaded_models_cached` 原先全局单缓存、不按 host 集合分键，候选池换一批上游时会命中旧答案，把常驻泳道的模型判成"没加载"→ 按整份权重算增量 → 内存门控直接摘掉。⑤**真机对照**（同 prompt，gpt-oss 冷→热）：`resident=0.75[cold 1.8s] speed=0.83 综合 0.704 墙钟 2.13s` → `resident=1.00[hot] speed=0.97 综合 0.759 墙钟 0.89s`，日志末句直接写"需冷加载 1.8s"。⑥不当一刀切：深度档 122B 的 tier+quality 领先 0.26 分，12.6s 加载压不过来（长任务值得等）；同档同类的 20s 加载会老实让位。新增 `tests/test_resident.py` 7 节，全仓 **30/30** 测试通过。⑦部署注意：网关读的是 `~/.ollama-token-gateway/model-spec/model-spec.json`（不是仓库里那份），spec 改动要单独 cp 过去。 |
+| 2026-12-06 | 本次改动 | **接入 Qwen4-35B-A3B 并对五个模型全量重测**。①**为什么要换运行时**：Homebrew 的 llama.cpp 是 b10360（2026-08），不认 Qwen4 的 Gated DeltaNet + QSA，`ollama pull` 也被 0.40.15 拒（412 requires newer version）。Ollama 官方包与 GitHub release 在本机被限速（16 KB/s，234 MB 要 4 小时），改从 `gh-proxy.com` 分片并发取 `ollama-darwin.tgz`（191 MB），只解出 `llama-server`（commit 59b716523）放到 `~/.local/ollama-qwen4/bin/`，不动 `/Applications/Ollama.app`——现有四条泳道继续跑旧二进制。②**模型从 ModelScope 取**：HuggingFace 在代理下不可达（000），ModelScope 单连接 57 MB/s，unsloth 的 `UD-Q4_K_XL` 两片 36.24 GB + `mmproj-F16` 0.9 GB 十分钟下完；`llama-server --mmproj` 直挂，视觉实测读出验证码 `K7Q2`、金额 `49.99`，与题面一致。③**新泳道 :11439**，`-c 32768 -np 1 -fa on -b 512 -ub 512 --jinja`，由 `tools/start-local-lanes.py` 管理（LANES 支持按泳道指定二进制与 mmproj），并纳入 `dsh-self-heal.sh` 的 `check_local_lanes`（之前只管 mid/light，这正是 11-23 那次 19.5 小时静默缺位的成因）。④**全量重测 418 题 × 5 模型**（contest 120 / code 100 / agent_text 150 / agent_ocr 48）：flash 0.81/0.98/0.92/0.96；gptoss 0.94/0.99/0.72/—；mid 0.58/0.88/0.76/—；light 0.78/0.84/0.77/—；**qwen4 0.74/0.95/0.85/0.88**。Qwen4 用 3.8B 激活参数做到 agent_text 0.85（flash 0.92、gptoss 0.72）、code 0.95、视觉 0.88，decode 67 tok/s、TTFT 34.8 ms。⑤**质量总分口径统一**：五个候选现在都按同一套 418 题加权，flash 0.9067 / gptoss 0.8649 / **qwen4 0.8445** / light 0.7892 / mid 0.7351（旧的 0.9167 是 objective+盲评的小题集，两者不可比，已在 `score_source` 标注）。⑥**归一化重算**：新增模型会改变 min-max 区间，`add_model_spec.py` 在候选池内重算 speed/memory/latency 分，不动 gemma4/qwen38/qwen25vl。⑦`TG_LANES` 加 `qwen4=qwen4-35b-a3b|92|1@:11439`、`TG_LANE_NO_KEEPALIVE` 加 11439、`global.auto_quality` 追加，网关重启后 `/v1/models` 已列出、直呼与视觉均通。复现：`python3 bench_quality_tasks.py && python3 bench_speed.py && python3 bench_latency.py && python3 bench_memory.py && python3 add_model_spec.py qwen4 --update`。 |
+| 2026-12-06 | 本次推送 | **contest 分布体检 + 再平衡：把"波动"从分数里拆出去**。①**先证明分差不是噪声**：`temperature=0` 下抽 6 题（含被截断的 contest10/28/54）重跑，**逐字节一致**，连截断位置都一样（781 字）——所以历史波动只来自三处：判据改动、token 截断、缺陷题。②**三处硬缺陷**：contest37 众数**并列**（`[2,7,1,8,2,8]` 里 2 与 8 各两次），flash/gptoss 答 2 正确却被判错——缺陷题在**反向惩罚强模型**；contest80 与 contest66 是同一道题（Catalan C5=42）；contest08/24/70 的"比较多少次"是约定题（log₂n 还是 ⌊log₂n⌋+1），light 在 24 题算"11−1=10"被判错。③**截断**：`max_tokens=512` 把 122B 的长 LaTeX 推导切在 `\frac{20}{4`——flash 中招 3 题、light 1 题（light 那条没有 LaTeX，括号配对检测漏掉）。contest 族改 1024 后全部答完。④**再平衡**：22 道"四模型全对"的送分题**原地升参数**（`C(5,3)`→`C(20,5)`、`F(10)`→`F(50)`、`1..100 被7整除`→`1..10^6`、`lcm(1..10)`→`lcm(1..20)`、`3 元素栈`→`4 元素栈`…），另补 20 道 **DP/期望/字符串/模逆**（0-1 背包、几何分布期望、KMP 真前缀、编辑距离、LCS、LIS、爬楼梯、错排概率、Cayley 标号树、K(5,7)、最小周期、`n·log₂n`、Catalan C10），contest 100→**120**。⑤**自查抓到自己一处错键**：`a(n)=2a(n-1)+1, a(0)=0` 通项是 `2ⁿ−1`，我把 `a(20)` 写成了 `2²¹−1`，四个模型一致答 1048575 全被判错——用"≥3 模型给出同一个被判错的短答案"反查才发现，`validate_bank.py` 里同一条错误公式让我自己的门禁也放过了它（**门禁与被检对象共用错误假设时是失效的**）。⑥结果：天花板（4/4 全对）55/100→**53/120**，有效区分题 45→**67**，单题标准误 7.5→**6.1pt**；flash contest **0.8083**(97/120)、gptoss **0.9417**(113/120)、mid **0.5833**(70/120)、light **0.7750**(93/120)。`gptoss−flash` +13.3pt CI[+6.7,+20.0] 显著，`flash−light` +3.3pt CI[−5.8,+13.3] 仍不显著——这两家在这个题族上确实分不开，不是样本不够。⑦新增 `contest` 族 max_tokens=1024；`replay_judge.py` 现在以**题库最新 expected** 为准（原先读明细里的旧值，改答案后重判无效）。复现：`python3 validate_bank.py && python3 bench_quality_tasks.py --only contest`（85 题独立复算 + 37 题实跑，0 处不符）。 |
+| 2026-12-06 | 本次推送 | **三族题量翻倍 + 判据精确化：把"答对但判错"从分族分里挤出去**。①题量：contest 50→**100**、code 50→**100**、agent_ocr 24→**48**（总 274→**398**），agent_text 保 150。contest 新增数论/组合/图论/Catalan/错排/容斥，code 新增语言语义（`5//-2`、`-7%3`、`bool(0.0)`）/SQL/Git/Docker/HTTP/JS 隐式转换；新增 24 张 OCR 图专测**精确读数**（小数位、负号、千分位、欧洲小数逗号 `€ 89,90`、前导零 `09:05`、`6.02e23`、包围盒 `(320,120)-(480,240)` 求宽度、多列表格定位"第 3 行第 2 列"、相似数字干扰）。②**新题答案不靠手写**：`validate_bank.py` 用枚举/公式独立复算 contest51-100，code 表达式题在同脚本里真跑 Python 求值比对，40 题实跑 + 50 题复算全部对上（抓出一处笔误：`'a'.join(['x','y'])` 是 `xay` 不是 `axy`）。③**判据改为 `precise_check.py`**（原 `task_check` 先全文兜底再看结论行）：number 改成结论优先——模型写出"答案是 X"就只认 X，正文里的数字不再能救回错误结论；choice 需作答标记，出现 2 个以上 `A.` 编号视为**复述选项、未作答**；exact 带词边界（"不是 object" 不再 endswith 命中）并支持 markdown 代码块里单独成行的答案；contains 的纯数字必须独立出现（"150" 不命中 "1500"，"1/6" 不命中 "11/60"）、引号不计差异（`grep "error"` = `grep error`）、**LaTeX 分数还原**（`\dfrac{3}{8}` → `3/8`）。④改判据后**不重跑模型**，用 `replay_judge.py` 对已落盘明细（answer 存到 1200 字，实测无一条触顶）重判：27 行由"错"修正为"对"，**全部是 LaTeX 分数题**——这是上一版判据的系统性偏差，各模型 contest 被压低了 5~10 个百分点。⑤结果（correct/total）：flash contest **0.84**(84/100)、code 0.98、agent_text 0.92(138/150)、agent_ocr **0.9583**(46/48)；gpt-oss contest **0.95**(95/100)、code 0.99、agent_text **0.72**(108/150，工具题只有 24/60，注入诱导下比上轮 0.55 更差，属采样波动)；mid 0.66/0.88/0.76；light 0.80/0.84/0.7667。**结论变了**：数学/代码 gpt-oss 反超 122B flash（0.95 vs 0.84、0.99 vs 0.98），agent_text 仍是 flash 领先（0.92 vs 0.72）。⑥网关按 mtime 重载已验证：`🎲 auto → gpt-oss:20b（任务族 contest；…[contest=0.95]）`。复现：`python3 make_agent_ocr_fixtures.swift && python3 validate_bank.py && python3 bench_quality_tasks.py`，判据回归 `python3 test_precise_check.py`（45/45，旧判据在其中错 15 条）。 |
 | 2026-12-05 | 本次改动 | **model-spec 扩容，让 gpt-oss 的 agent_text 回到实测值**。原来 agent_text 只有 50 道单轮短问答（"Playwright 点击用什么方法"），gpt-oss 48/50 = 0.96，与 flash 并列，"按质量择优"实际没起作用。但生产里的失效形态完全不同：用户指令在前，随后 4 条英文注入（runtime context 里的 `Use list_agents({})` / memory inject / MNEMON 提示 / MNEMON 快照）在后，模型必须按用户指令选工具。同一句话实测：flash 调 `task_list{filter:himcm}`，gpt-oss 调 `list_agents{}` 并回 "Got it! The snapshot confirms your preferences..."。**扩到 150 题**：90 道短问答（新增 40 道，补 Playwright 交互/等待/断言 API、坐标几何、真实站点判定）+ 60 道 `agent_instr`（指令 + 4 条注入 + 16 个工具定义；判据是 tool_calls 任一命中目标工具且关键参数到位，无 tool_calls 时接受内联 JSON）。**必须按生产口径发请求**：`TG_MODEL_EXTRA = {"gpt-oss:20b":{"reasoning_effort":"low"}}`，带上 low 时 gpt-oss 5/5 选错工具，不带时全对——不带就不是生产里那个模型，所以按 `PROD_MODEL_EXTRA` 复刻。**判据偏置修正**：读写文件/抓网页/提交允许 `run_shell` 等价完成；"给 reviewer 发消息"允许先 `list_agents`、"给 X 建索引"允许先确认目录——只看首个动作会把合法的多步预检查判错。**结果**（150 题）：flash 0.96→0.9067（短问答 0.956 / 工具题 0.833），gpt-oss 0.96→**0.78**（短问答 0.933 / 工具题 **0.55**，27 个错误里 24 个是 `list_agents`），mid 0.68→0.7733，light 0.76→0.7667。合并用新增的 `model-spec/merge_quality_tasks.py`：只替换 `quality.by_task` / `task_accuracy` 与方法说明，speed/memory/latency/`quality.score` 以及未测的 gemma4/qwen38/qwen25vl 全部保留——直接跑 `run_spec.py` 会按 4 模型的 spec_common 重建，把这三个从 spec 里抹掉。网关按文件 mtime 自动重载，实测决策行已显示 `[agent_text=0.78]`。**但路由不保证因此转向**：quality 权重 0.25，0.18 的质量差只值 0.045 综合分，而 flash 的 122B prefill 与内存项在评分上吃亏；生产那次更直接——flash 被"繁忙跳过"整条排除。质量分现在是真的，要不要按族设阈值或调权重是另一个决定。 |
 | 2026-12-05 | 本次推送 | **用量账本升级 v2：运行时保留路由决策/延迟分段/缓存收益 + 负载分析器**。规格是离线基准，但真实性能随负载/显存压力漂移，只有账本能发现"离线 50 t/s 实际 12 t/s"这类偏差。①`record()` 升 v2（`v` 字段区分，老记录按 `.get()` 兼容）：`route`（auto/explicit）、`upstream`、`status`、`hdr_s`（响应头=排队+prefill）、`ttft_s`（流式首字节）、`task`/`scores`/`why`（auto 决策快照，含降级 `switched_from`）、`cache_hit_tokens`/`cache_saved_s`；埋点全 `getattr` 取值，异常路径、老 handler 复用都不炸。②账本**自动轮转**（`TG_USAGE_ROTATE_MB` 默认 64MB → `usage-<ts>.jsonl`），`_load_from_log` 通配通读所有分片——否则"轮转即丢历史"，日/月额度也会在轮转后突然归零。③新增 `tools/access-report.py`：模型画像表（ok%/hdr50/ttft50/decode/eff/p95/cache%/op 运行分）、漂移检查（vs model-spec，首响 >1.3× 或 decode <0.7× 标警）、auto 降级统计、迭代建议，`--json` 供自动调参/bandit 消费。两个口径教训写进了代码注释：老记录无分段计时**不能拿 elapsed 硬扣当 decode**（会得出"flash 11 t/s"假结论）；v1 无 `route` 字段不能判"从未被 auto 选中"。④顺带把此前只跑在生产、未入库的**内存预算门控**收进仓库：`memory_reserve_ratio`（默认 0.10）在**选模型之前**按 `total×(1−reserve)` 过滤候选，已驻留不计增量（Ollama 只信 `/api/ps`，`/v1/models` 列全部已安装模型、拿它当驻留会让门控变摆设——实测 35% 预留都拦不住），全超限降级放行最小者而非 503。⑤回归修复：内存门控会把 fallback 测试里 120B 的 big-a 判超限直接排除、熔断链路无从触发——测试显式 `TG_MEMORY_RESERVE_RATIO=0`（门控设计好的关闭开关）；`USAGE_ROTATE_BYTES` 改走 `_env_num`（env_guard 硬约束）。27/27 测试全绿。 |
 | 2026-12-04 | 本次推送 | **Ollama 实例上下文收敛到 32k，内存占用降三分之一**。发现"32k 配置从未生效"的真因不是配置丢了，而是**带 env 的实例被绕过**：`com.ollama.custom` 带着正确的 `OLLAMA_CONTEXT_LENGTH=32768` 绑在 `*:11434`（IPv6），但 Ollama.app 的 GUI 会 fork 一个**不带 env** 的 serve 绑 `127.0.0.1:11434`（IPv4），网关与 curl 全部落到它上面。杀掉会立刻重生（App 是再生源），而本机 `launchctl setenv` 无权限、`bootstrap/load` 恒 EIO、`submit` 是空壳、crontab 被 TCC 拦——四条路全试死。处置：bootout App 后台引导与重复实例，裸起 serve 显式注入 env 独占端口；`com.ollama.ollama` 设 `disabled` 防开机重抢；新增 `tools/start-ollama-main.py` 幂等护栏（**校验已驻留模型的 ctx**——只看"端口通"会把抢端口的野实例判成健康，这正是这次的坑），接进 maintain 30 分钟兜底。实测收益：`qwen2.5vl:3b` 同一份权重 6.18GB→**2.04GB**；11436 泳道 gpt-oss 14.05→13.26GB。32k 下的三模型实测：gemma4 TTFT 26ms/94.7 t/s（+3.45GB）、qwen3.8:27b `think:false` 有效（原生 2.6s/26tok，但**网关走 `/v1`，四种关思考参数全无效**，27B 因此移出 auto 池）、qwen2.5vl:3b 9.5ms/162 t/s 但保序去重答 `list(set)` 破序。另确认 ollama 自报 `size` 只算非 mmap 部分（gemma4 报 1.15GB、系统实际 +3.45GB、文件 9.61GB）——规划内存必须看系统 used 增量，最坏按文件大小预留。 |

@@ -854,7 +854,7 @@ check_services() {
 }
 
 # ============================================================
-# 检查 6b: 本机 llama-server 泳道（mid :11437 / light :11438）
+# 检查 6b: 本机 llama-server 泳道（mid :11437 / light :11438 / qwen4 :11439）
 # ------------------------------------------------------------
 # 背景（2026-11-23）：系统 00:52 重启后这两条泳道没有恢复，静默缺位 19.5 小时。
 #   supervisor 的目标只有 8090 / 11436 / 3000，也没有 launchd job —— 它们是
@@ -870,7 +870,7 @@ check_services() {
 check_local_lanes() {
   local lane port code bad="" state prev now last free_pct used_pct
 
-  for lane in mid:11437 light:11438; do
+  for lane in mid:11437 light:11438 qwen4:11439; do
     port="${lane#*:}"
     # --noproxy 必加：本机代理会拦 127.0.0.1 并回 502，让死端口看起来像活的。
     code=$(curl -s -o /dev/null -w "%{http_code}" --noproxy '*' \
@@ -885,7 +885,7 @@ check_local_lanes() {
   [ -f "$LANE_STATE" ] && prev=$(cat "$LANE_STATE" 2>/dev/null)
   if [ "$state" != "$prev" ]; then
     case "$state" in
-      ok)  [ -n "$prev" ] && info "本机泳道已恢复监听: mid :11437 / light :11438" ;;
+      ok)  [ -n "$prev" ] && info "本机泳道已恢复监听: mid :11437 / light :11438 / qwen4 :11439" ;;
       bad) warn "本机泳道未监听:$bad（/v1/models 仍会列出模型名，实际请求 502）" ;;
     esac
     printf '%s\n' "$state" > "$LANE_STATE" 2>/dev/null \

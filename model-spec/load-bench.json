@@ -1,0 +1,50 @@
+{
+  "measured_at": "2026-12-07T19:14:00",
+  "method": "cold_ttft - warm_ttft, /api/generate stream, num_predict=1",
+  "models": {
+    "gptoss": {
+      "model": "gpt-oss:20b",
+      "host": "http://127.0.0.1:11436",
+      "load_s": 1.14,
+      "samples": [
+        1.11,
+        1.14
+      ],
+      "cold_ttft_s": 1.2,
+      "warm_ttft_s": 0.06
+    },
+    "gemma4": {
+      "model": "gemma4:latest",
+      "host": "http://127.0.0.1:11434",
+      "load_s": 3.09,
+      "samples": [
+        1.31,
+        3.09
+      ],
+      "cold_ttft_s": 3.11,
+      "warm_ttft_s": 0.02
+    },
+    "qwen38": {
+      "model": "qwen3.8:27b",
+      "host": "http://127.0.0.1:11434",
+      "load_s": 4.7,
+      "samples": [
+        1.97,
+        4.7
+      ],
+      "cold_ttft_s": 4.77,
+      "warm_ttft_s": 0.07
+    },
+    "qwen25vl": {
+      "model": "qwen2.5vl:3b",
+      "host": "http://127.0.0.1:11434",
+      "load_s": 2.68,
+      "samples": [
+        1.08,
+        2.68
+      ],
+      "cold_ttft_s": 2.69,
+      "warm_ttft_s": 0.01
+    }
+  }
+}

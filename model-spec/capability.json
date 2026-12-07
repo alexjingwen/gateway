@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-05T00:07:53",
+  "generated_at": "2026-12-06T12:59:00",
   "method": {
     "vision": "gmlx 启用段 mmproj / Ollama capabilities / llama-server --mmproj",
     "tools": "Ollama capabilities；其余上游无能力接口时为 null（未知即放行）",
@@ -47,34 +47,14 @@
         "tools": "未知"
       }
     },
-    "gemma4": {
-      "id": "gemma4:latest",
-      "modality": "image+text",
-      "vision": true,
-      "tools": false,
-      "evidence": {
-        "vision": "Ollama /api/show capabilities=['completion', 'vision', 'audio']",
-        "tools": "Ollama /api/show capabilities=['completion', 'vision', 'audio']"
-      }
-    },
-    "qwen38": {
-      "id": "qwen3.8:27b",
+    "qwen4": {
+      "id": "qwen4-35b-a3b",
       "modality": "image+text",
       "vision": true,
       "tools": true,
       "evidence": {
-        "vision": "Ollama /api/show capabilities=['completion', 'vision', 'tools', 'thinking']",
-        "tools": "Ollama /api/show capabilities=['completion', 'vision', 'tools', 'thinking']"
-      }
-    },
-    "qwen25vl": {
-      "id": "qwen2.5vl:3b",
-      "modality": "image+text",
-      "vision": true,
-      "tools": false,
-      "evidence": {
-        "vision": "Ollama /api/show capabilities=['completion', 'vision']",
-        "tools": "Ollama /api/show capabilities=['completion', 'vision']"
+        "vision": "llama-server --mmproj mmproj-F16.gguf；实测 ocr01 验证码读出 K7Q2，与题面一致",
+        "tools": "llama-server --jinja + tools 请求；实测返回 tool_calls(read_file, path=/etc/hosts)"
       }
     }
   }

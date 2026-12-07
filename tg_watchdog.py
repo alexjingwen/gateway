@@ -194,9 +194,25 @@ def _opener() -> urllib.request.OpenerDirector:
 # 稳态命中第一个就返回，不再触碰模型枚举。
 PROBE_PATHS = ("/health", "/api/version", "/v1/models")
 
+# Ollama 根本没有 /health：对 11434/11436 先探它就是每 10s 白打一个 404。
+# 实测 ollama-lane.log 74 万行里 31.9% 是这类心跳（23.6 万行），真告警被淹。
+# 所以按后端类型决定顺序；另外记住"上次哪个端点成功过"，命中过的排最前面。
+OLLAMA_PROBE_PATHS = ("/api/version", "/v1/models", "/health")
+_GOOD_PATH: dict = {}
+
+
+def _paths_for(base: str):
+    b = base.rstrip("/")
+    paths = (OLLAMA_PROBE_PATHS if (":11434" in b or ":11436" in b)
+             else PROBE_PATHS)
+    good = _GOOD_PATH.get(b)
+    if good:
+        return (good,) + tuple(p for p in paths if p != good)
+    return paths
+
 
 def probe(base: str) -> Tuple[bool, Optional[str]]:
-    """依次探 /health → /api/version → /v1/models，**任一 2xx 视为健康**。
+    """按后端类型依次探端点，**任一 2xx 视为健康**。
 
     判据刻意取"任一"而不是"全部"：这是对旧判据（只看 /v1/models）的严格超集，
     不会因为换端点而把本来健康的实例判死 —— 那种误判会让看门狗重启一个没病的服务，
@@ -205,12 +221,13 @@ def probe(base: str) -> Tuple[bool, Optional[str]]:
     （拒绝/超时/DNS）换端点无意义，直接返回。
     """
     last_err: Optional[str] = None
-    for path in PROBE_PATHS:
+    for path in _paths_for(base):
         try:
             req = urllib.request.Request(
                 base + path, headers={"User-Agent": "tg-watchdog"})
             with _opener().open(req, timeout=WD_PROBE_TIMEOUT_S) as r:
                 if 200 <= r.status < 300:
+                    _GOOD_PATH[base.rstrip("/")] = path
                     return True, None
                 last_err = f"HTTP {r.status}"
         except urllib.error.HTTPError as e:

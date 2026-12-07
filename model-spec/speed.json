@@ -3,45 +3,44 @@
   "method": {
     "output_tokens": 200,
     "repeat": 2,
-    "conc_note": "flash 在并发组中最多 1 个请求（gmlx MTP 不支持自身并发）",
-    "gptoss_calibration": "用 Ollama 原生 /api/generate 的 eval_count/eval_duration 重测；OpenAI 兼容层的 wall 估算把 prefill 与 reasoning 摊入分母，系统性低估"
+    "conc_note": "flash 在并发组中最多 1 个请求（gmlx MTP 不支持自身并发）"
   },
   "models": {
     "flash": {
       "idle": {
         "tiny": {
-          "elapsed_s": 4.83,
+          "elapsed_s": 4.88,
           "prompt_tokens": 21.0,
           "completion_tokens": 200.0,
-          "prefill_tps": 72.05,
-          "decode_tps": 56.1,
+          "prefill_tps": 70.85,
+          "decode_tps": 55.1,
           "decode_source": "upstream_timings",
           "samples": 2
         },
         "1k": {
-          "elapsed_s": 4.89,
+          "elapsed_s": 5.32,
           "prompt_tokens": 1011.0,
           "completion_tokens": 200.0,
-          "prefill_tps": 852.45,
-          "decode_tps": 57.1,
+          "prefill_tps": 816.05,
+          "decode_tps": 51.45,
           "decode_source": "upstream_timings",
           "samples": 2
         },
         "5k": {
-          "elapsed_s": 5.99,
+          "elapsed_s": 9.39,
           "prompt_tokens": 5007.0,
           "completion_tokens": 200.0,
-          "prefill_tps": 435.25,
-          "decode_tps": 49.95,
+          "prefill_tps": 831.7,
+          "decode_tps": 45.2,
           "decode_source": "upstream_timings",
           "samples": 2
         },
         "15k": {
-          "elapsed_s": 20.53,
+          "elapsed_s": 20.5,
           "prompt_tokens": 15006.0,
           "completion_tokens": 200.0,
-          "prefill_tps": 849.4,
-          "decode_tps": 39.6,
+          "prefill_tps": 826.95,
+          "decode_tps": 43.25,
           "decode_source": "upstream_timings",
           "samples": 2
         }
@@ -50,39 +49,39 @@
     "gptoss": {
       "idle": {
         "tiny": {
-          "elapsed_s": 3.505,
-          "decode_tps": 62.0,
+          "elapsed_s": 3.33,
+          "prompt_tokens": 82.0,
+          "completion_tokens": 200.0,
           "prefill_tps": null,
-          "prompt_tokens": 82,
-          "completion_tokens": 200,
-          "decode_source": "ollama native eval_duration",
+          "decode_tps": 77.2,
+          "decode_source": "wall_estimate",
           "samples": 2
         },
         "1k": {
-          "elapsed_s": 3.923,
-          "decode_tps": 51.8,
+          "elapsed_s": 2.2,
+          "prompt_tokens": 1732.0,
+          "completion_tokens": 200.0,
           "prefill_tps": null,
-          "prompt_tokens": 1732,
-          "completion_tokens": 200,
-          "decode_source": "ollama native eval_duration",
+          "decode_tps": 93.25,
+          "decode_source": "wall_estimate",
           "samples": 2
         },
         "5k": {
-          "elapsed_s": 6.954,
-          "decode_tps": 53.3,
+          "elapsed_s": 3.48,
+          "prompt_tokens": 8392.0,
+          "completion_tokens": 176.0,
           "prefill_tps": null,
-          "prompt_tokens": 8392,
-          "completion_tokens": 200,
-          "decode_source": "ollama native eval_duration",
+          "decode_tps": 65.65,
+          "decode_source": "wall_estimate",
           "samples": 2
         },
         "15k": {
-          "elapsed_s": 14.587,
-          "decode_tps": 46.6,
+          "elapsed_s": 8.35,
+          "prompt_tokens": 25057.0,
+          "completion_tokens": 200.0,
           "prefill_tps": null,
-          "prompt_tokens": 25057,
-          "completion_tokens": 200,
-          "decode_source": "ollama native eval_duration",
+          "decode_tps": 51.45,
+          "decode_source": "wall_estimate",
           "samples": 2
         }
       }
@@ -90,38 +89,38 @@
     "mid": {
       "idle": {
         "tiny": {
-          "elapsed_s": 2.43,
+          "elapsed_s": 2.52,
           "prompt_tokens": 22.0,
           "completion_tokens": 200.0,
-          "prefill_tps": 73.3,
-          "decode_tps": 88.1,
+          "prefill_tps": 63.95,
+          "decode_tps": 93.85,
           "decode_source": "upstream_timings",
           "samples": 2
         },
         "1k": {
-          "elapsed_s": 2.71,
+          "elapsed_s": 2.55,
           "prompt_tokens": 1122.0,
           "completion_tokens": 200.0,
-          "prefill_tps": 815.6,
-          "decode_tps": 85.65,
+          "prefill_tps": 854.55,
+          "decode_tps": 90.95,
           "decode_source": "upstream_timings",
           "samples": 2
         },
         "5k": {
-          "elapsed_s": 4.25,
+          "elapsed_s": 4.1,
           "prompt_tokens": 5562.0,
           "completion_tokens": 200.0,
-          "prefill_tps": 696.65,
-          "decode_tps": 78.7,
+          "prefill_tps": 727.35,
+          "decode_tps": 80.8,
           "decode_source": "upstream_timings",
           "samples": 2
         },
         "15k": {
-          "elapsed_s": 10.7,
+          "elapsed_s": 10.16,
           "prompt_tokens": 16672.0,
           "completion_tokens": 200.0,
-          "prefill_tps": 404.05,
-          "decode_tps": 60.2,
+          "prefill_tps": 432.7,
+          "decode_tps": 62.2,
           "decode_source": "upstream_timings",
           "samples": 2
         }
@@ -130,38 +129,78 @@
     "light": {
       "idle": {
         "tiny": {
-          "elapsed_s": 1.73,
+          "elapsed_s": 1.64,
           "prompt_tokens": 22.0,
           "completion_tokens": 200.0,
-          "prefill_tps": 177.9,
-          "decode_tps": 119.7,
+          "prefill_tps": 127.5,
+          "decode_tps": 133.6,
           "decode_source": "upstream_timings",
           "samples": 2
         },
         "1k": {
-          "elapsed_s": 2.1,
+          "elapsed_s": 1.88,
           "prompt_tokens": 1122.0,
           "completion_tokens": 200.0,
-          "prefill_tps": 824.7,
-          "decode_tps": 115.8,
+          "prefill_tps": 929.55,
+          "decode_tps": 129.05,
           "decode_source": "upstream_timings",
           "samples": 2
         },
         "5k": {
-          "elapsed_s": 3.87,
+          "elapsed_s": 3.37,
           "prompt_tokens": 5562.0,
           "completion_tokens": 200.0,
-          "prefill_tps": 638.0,
-          "decode_tps": 100.05,
+          "prefill_tps": 761.05,
+          "decode_tps": 110.8,
           "decode_source": "upstream_timings",
           "samples": 2
         },
         "15k": {
-          "elapsed_s": 10.35,
+          "elapsed_s": 8.55,
           "prompt_tokens": 16672.0,
           "completion_tokens": 200.0,
-          "prefill_tps": 397.35,
-          "decode_tps": 72.05,
+          "prefill_tps": 493.1,
+          "decode_tps": 83.45,
+          "decode_source": "upstream_timings",
+          "samples": 2
+        }
+      }
+    },
+    "qwen4": {
+      "idle": {
+        "tiny": {
+          "elapsed_s": 3.15,
+          "prompt_tokens": 32.0,
+          "completion_tokens": 200.0,
+          "prefill_tps": 99.05,
+          "decode_tps": 68.4,
+          "decode_source": "upstream_timings",
+          "samples": 2
+        },
+        "1k": {
+          "elapsed_s": 3.37,
+          "prompt_tokens": 1022.0,
+          "completion_tokens": 200.0,
+          "prefill_tps": 793.95,
+          "decode_tps": 66.4,
+          "decode_source": "upstream_timings",
+          "samples": 2
+        },
+        "5k": {
+          "elapsed_s": 4.58,
+          "prompt_tokens": 5018.0,
+          "completion_tokens": 200.0,
+          "prefill_tps": 781.0,
+          "decode_tps": 67.1,
+          "decode_source": "upstream_timings",
+          "samples": 2
+        },
+        "15k": {
+          "elapsed_s": 6.81,
+          "prompt_tokens": 15017.0,
+          "completion_tokens": 200.0,
+          "prefill_tps": 757.8,
+          "decode_tps": 66.1,
           "decode_source": "upstream_timings",
           "samples": 2
         }
@@ -171,70 +210,70 @@
   "concurrency": {
     "x2_light_mid": {
       "light": {
-        "decode_tps": 77.7,
-        "idle_decode_tps": 100.0,
-        "factor": 0.777,
-        "elapsed_s": 3.255,
+        "decode_tps": 85.5,
+        "idle_decode_tps": 110.8,
+        "factor": 0.772,
+        "elapsed_s": 3.441,
         "error": null
       },
       "mid": {
-        "decode_tps": 56.7,
-        "idle_decode_tps": 78.7,
-        "factor": 0.72,
-        "elapsed_s": 4.037,
+        "decode_tps": 60.5,
+        "idle_decode_tps": 80.8,
+        "factor": 0.749,
+        "elapsed_s": 3.728,
         "error": null
       }
     },
     "x3_plus_gptoss": {
       "light": {
-        "decode_tps": 49.6,
-        "idle_decode_tps": 100.0,
-        "factor": 0.496,
-        "elapsed_s": 4.086,
+        "decode_tps": 54.8,
+        "idle_decode_tps": 110.8,
+        "factor": 0.495,
+        "elapsed_s": 4.146,
         "error": null
       },
       "mid": {
-        "decode_tps": 39.1,
-        "idle_decode_tps": 78.7,
-        "factor": 0.497,
-        "elapsed_s": 5.157,
+        "decode_tps": 42.3,
+        "idle_decode_tps": 80.8,
+        "factor": 0.524,
+        "elapsed_s": 4.775,
         "error": null
       },
       "gptoss": {
-        "decode_tps": 44.2,
-        "idle_decode_tps": 53.3,
-        "factor": 0.829,
-        "elapsed_s": 4.206,
+        "decode_tps": 47.5,
+        "idle_decode_tps": 65.7,
+        "factor": 0.724,
+        "elapsed_s": 4.209,
         "error": null
       }
     },
     "x4_plus_flash": {
       "light": {
-        "decode_tps": 53.7,
-        "idle_decode_tps": 100.0,
-        "factor": 0.537,
-        "elapsed_s": 16.247,
+        "decode_tps": 38.6,
+        "idle_decode_tps": 110.8,
+        "factor": 0.348,
+        "elapsed_s": 5.248,
         "error": null
       },
       "mid": {
-        "decode_tps": 17.8,
-        "idle_decode_tps": 78.7,
-        "factor": 0.226,
-        "elapsed_s": 11.294,
+        "decode_tps": 27.4,
+        "idle_decode_tps": 80.8,
+        "factor": 0.339,
+        "elapsed_s": 7.344,
         "error": null
       },
       "gptoss": {
-        "decode_tps": 23.8,
-        "idle_decode_tps": 53.3,
-        "factor": 0.447,
-        "elapsed_s": 8.42,
+        "decode_tps": 45.3,
+        "idle_decode_tps": 65.7,
+        "factor": 0.69,
+        "elapsed_s": 4.414,
         "error": null
       },
       "flash": {
-        "decode_tps": 27.4,
-        "idle_decode_tps": 50.0,
-        "factor": 0.549,
-        "elapsed_s": 17.602,
+        "decode_tps": 44.3,
+        "idle_decode_tps": 45.2,
+        "factor": 0.98,
+        "elapsed_s": 12.755,
         "error": null
       }
     }

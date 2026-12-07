@@ -1,68 +1,103 @@
 {
   "schema": 1,
   "method": {
-    "prompt_chars": 27,
+    "prompt_chars": 26,
     "max_tokens": 24,
     "repeat": 5,
-    "warmup": 2,
+    "warmup": 1,
     "ttft": "流式首个非空 delta（content/reasoning/tool_calls）到达时间",
     "e2e_short": "同一条短请求的完整流式结束时间",
     "concurrency": "两路并发 TTFT；flash 最多出现一次（gmlx MTP 不支持自身并发）",
-    "thinking": "disabled"
+    "thinking": "disabled",
+    "cache_busting": "每次请求随机前缀（原表为重复同一 prompt，命中了前缀缓存，TTFT 偏低 3–5 倍）",
+    "measured_by": "bench_truth.py（2026-12-06T18:00）"
   },
   "models": {
     "flash": {
-      "ttft_ms": 619.2,
-      "ttft_p95_ms": 1476.0,
-      "e2e_short_ms": 1288.7,
-      "e2e_blocking_ms": 792.9,
+      "ttft_ms": 324.75,
+      "ttft_p95_ms": 1406.8,
+      "e2e_short_ms": 767.25,
+      "e2e_blocking_ms": 767.25,
       "completion_tokens": 12,
-      "samples": 5
+      "samples": 4,
+      "spread": {
+        "min": 292.2,
+        "max": 1406.8,
+        "cv_pct": 145.8
+      }
     },
     "gptoss": {
-      "ttft_ms": 75.9,
-      "ttft_p95_ms": 83.0,
-      "e2e_short_ms": 269.2,
-      "e2e_blocking_ms": 406.9,
+      "ttft_ms": 132.85,
+      "ttft_p95_ms": 140.0,
+      "e2e_short_ms": 301.15,
+      "e2e_blocking_ms": 301.15,
       "completion_tokens": 24,
-      "samples": 5
+      "samples": 4,
+      "spread": {
+        "min": 132.3,
+        "max": 140.0,
+        "cv_pct": 2.4
+      }
     },
     "mid": {
-      "ttft_ms": 21.8,
-      "ttft_p95_ms": 24.6,
-      "e2e_short_ms": 152.6,
-      "e2e_blocking_ms": 136.1,
+      "ttft_ms": 113.1,
+      "ttft_p95_ms": 136.5,
+      "e2e_short_ms": 341.5,
+      "e2e_blocking_ms": 341.5,
       "completion_tokens": 13,
-      "samples": 5
+      "samples": 4,
+      "spread": {
+        "min": 106.1,
+        "max": 136.5,
+        "cv_pct": 10.4
+      }
     },
     "light": {
-      "ttft_ms": 42.9,
-      "ttft_p95_ms": 85.8,
-      "e2e_short_ms": 169.6,
-      "e2e_blocking_ms": 121.3,
+      "ttft_ms": 81.55,
+      "ttft_p95_ms": 84.6,
+      "e2e_short_ms": 293.35,
+      "e2e_blocking_ms": 293.35,
       "completion_tokens": 9,
-      "samples": 5
+      "samples": 4,
+      "spread": {
+        "min": 73.8,
+        "max": 84.6,
+        "cv_pct": 4.9
+      }
+    },
+    "qwen4": {
+      "ttft_ms": 162.6,
+      "ttft_p95_ms": 171.3,
+      "e2e_short_ms": 475.95,
+      "e2e_blocking_ms": 475.95,
+      "completion_tokens": 12,
+      "samples": 4,
+      "spread": {
+        "min": 161.6,
+        "max": 171.3,
+        "cv_pct": 2.4
+      }
     }
   },
   "concurrency": {
     "light+mid": {
       "light": {
-        "ttft_ms": 85.5,
-        "e2e_ms": 554.1
+        "ttft_ms": 136.3,
+        "e2e_ms": 202.0
       },
       "mid": {
-        "ttft_ms": 93.9,
-        "e2e_ms": 864.0
+        "ttft_ms": 29.3,
+        "e2e_ms": 160.6
       }
     },
     "gptoss+flash": {
       "gptoss": {
-        "ttft_ms": 213.5,
-        "e2e_ms": 1198.1
+        "ttft_ms": 77.6,
+        "e2e_ms": 259.1
       },
       "flash": {
-        "ttft_ms": 1896.6,
-        "e2e_ms": 1896.6
+        "ttft_ms": 1929.6,
+        "e2e_ms": 2242.8
       }
     }
   }

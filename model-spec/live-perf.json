@@ -1,0 +1,152 @@
+{
+  "schema": 1,
+  "method": {
+    "char_target": 10000,
+    "out_tokens": 200,
+    "warmup": 1,
+    "repeat": 2,
+    "sample_s": 0.1,
+    "cache_busting": "每请求随机前缀"
+  },
+  "models": {
+    "flash": {
+      "prompt_tokens": 5023.0,
+      "completion_tokens": 200.0,
+      "ttft_ms": 10140.0,
+      "decode_wall_tps": 50.45,
+      "decode_upstream_tps": 50.45,
+      "prefill_wall_tps": 551.4,
+      "prefill_upstream_tps": 564.2,
+      "valid_decode_samples": 2,
+      "decode_source": "wall_clock_stream",
+      "mem": {
+        "rss_base_gib": 0.4,
+        "rss_peak_gib": 0.41,
+        "d_rss_gib": 0.0,
+        "phys_base_gib": 23.23,
+        "phys_peak_gib": 27.07,
+        "d_phys_gib": 3.83,
+        "sys_avail_base_gib": 31.02,
+        "sys_avail_min_gib": 20.97,
+        "sys_drop_gib": 10.04
+      },
+      "mem_pid": 47174,
+      "mem_name": "gmlx",
+      "samples": 2,
+      "decode_measured_tps": 50.45,
+      "prefill_measured_tps": 551.4
+    },
+    "gptoss": {
+      "prompt_tokens": 8404.0,
+      "completion_tokens": 200.0,
+      "ttft_ms": 4086.0,
+      "decode_wall_tps": null,
+      "decode_upstream_tps": 106.85,
+      "prefill_wall_tps": null,
+      "prefill_upstream_tps": 2062.1,
+      "valid_decode_samples": 0,
+      "decode_source": "ollama_eval_duration",
+      "mem": {
+        "rss_base_gib": 15.38,
+        "rss_peak_gib": 15.58,
+        "d_rss_gib": 0.21,
+        "phys_base_gib": 2.78,
+        "phys_peak_gib": 3.13,
+        "d_phys_gib": 0.35,
+        "sys_avail_base_gib": 82.47,
+        "sys_avail_min_gib": 82.02,
+        "sys_drop_gib": 0.45
+      },
+      "mem_pid": 69233,
+      "mem_name": "llama-server",
+      "samples": 2,
+      "decode_measured_tps": 107.7,
+      "prefill_measured_tps": 2055.2,
+      "ollama_ps": {
+        "size_gib": 12.35,
+        "size_vram_gib": 12.35
+      }
+    },
+    "mid": {
+      "prompt_tokens": 5576.5,
+      "completion_tokens": 200.0,
+      "ttft_ms": 3850.0,
+      "decode_wall_tps": 81.85,
+      "decode_upstream_tps": 82.25,
+      "prefill_wall_tps": 1449.9,
+      "prefill_upstream_tps": 1490.7,
+      "valid_decode_samples": 2,
+      "decode_source": "wall_clock_stream",
+      "mem": {
+        "rss_base_gib": 5.7,
+        "rss_peak_gib": 6.22,
+        "d_rss_gib": 0.52,
+        "phys_base_gib": 13.09,
+        "phys_peak_gib": 13.37,
+        "d_phys_gib": 0.28,
+        "sys_avail_base_gib": 89.45,
+        "sys_avail_min_gib": 89.19,
+        "sys_drop_gib": 0.27
+      },
+      "mem_pid": 76180,
+      "mem_name": "llama-server",
+      "samples": 2,
+      "decode_measured_tps": 81.85,
+      "prefill_measured_tps": 1449.9
+    },
+    "light": {
+      "prompt_tokens": 5577.0,
+      "completion_tokens": 174.0,
+      "ttft_ms": 3690.0,
+      "decode_wall_tps": 113.9,
+      "decode_upstream_tps": 114.35,
+      "prefill_wall_tps": 1512.8,
+      "prefill_upstream_tps": 1543.55,
+      "valid_decode_samples": 1,
+      "decode_source": "wall_clock_stream",
+      "mem": {
+        "rss_base_gib": 8.98,
+        "rss_peak_gib": 9.38,
+        "d_rss_gib": 0.39,
+        "phys_base_gib": 13.29,
+        "phys_peak_gib": 13.57,
+        "d_phys_gib": 0.28,
+        "sys_avail_base_gib": 90.69,
+        "sys_avail_min_gib": 90.16,
+        "sys_drop_gib": 0.54
+      },
+      "mem_pid": 79062,
+      "mem_name": "llama-server",
+      "samples": 2,
+      "decode_measured_tps": 113.9,
+      "prefill_measured_tps": 1512.8
+    },
+    "qwen4": {
+      "prompt_tokens": 5032.0,
+      "completion_tokens": 200.0,
+      "ttft_ms": 3530.0,
+      "decode_wall_tps": 69.5,
+      "decode_upstream_tps": 69.5,
+      "prefill_wall_tps": 1424.55,
+      "prefill_upstream_tps": 1436.2,
+      "valid_decode_samples": 2,
+      "decode_source": "wall_clock_stream",
+      "mem": {
+        "rss_base_gib": 26.6,
+        "rss_peak_gib": 27.01,
+        "d_rss_gib": 0.41,
+        "phys_base_gib": 3.4,
+        "phys_peak_gib": 4.05,
+        "d_phys_gib": 0.66,
+        "sys_avail_base_gib": 90.27,
+        "sys_avail_min_gib": 89.42,
+        "sys_drop_gib": 0.85
+      },
+      "mem_pid": 57086,
+      "mem_name": "llama-server",
+      "samples": 2,
+      "decode_measured_tps": 69.5,
+      "prefill_measured_tps": 1424.55
+    }
+  }
+}

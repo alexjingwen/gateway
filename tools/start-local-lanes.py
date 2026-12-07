@@ -33,6 +33,9 @@ BASE = pathlib.Path.home() / "models" / "bench"
 LOGS = BASE / "logs"
 
 LLAMA_SERVER = "/opt/homebrew/bin/llama-server"
+# Qwen4 需要 0.40.21 及以后的 llama.cpp（Gated DeltaNet + QSA），
+# /opt/homebrew 里的是 b10360（2026-08），加载会报 unknown architecture。
+QWEN4_SERVER = str(pathlib.Path.home() / ".local/ollama-qwen4/bin/llama-server")
 
 # 与 TG_LANES 中 mid=qwen3-30b-a3b|90|1@:11437 / light=qwen3-4b|85|1@:11438 对应。
 # -fa on -b 512 -ub 512 是实测基准条件；-np 1 与泳道 cap=1 一致，避免上游排队翻倍。
@@ -40,6 +43,14 @@ COMMON = ["-c", "32768", "-np", "1", "-fa", "on", "-b", "512", "-ub", "512", "--
 LANES = {
     "mid": {"model": "Qwen3-30B-A3B-Q4_K_M.gguf", "alias": "qwen3-30b-a3b", "port": 11437},
     "light": {"model": "Qwen3-4B-Q4_K_M.gguf", "alias": "qwen3-4b", "port": 11438},
+    "qwen4": {
+        "path": str(pathlib.Path.home() /
+                    "models/qwen4-35b-a3b/Qwen4-35B-A3B-UD-Q4_K_XL-00001-of-00002.gguf"),
+        "mmproj": str(pathlib.Path.home() / "models/qwen4-35b-a3b/mmproj-F16.gguf"),
+        "alias": "qwen4-35b-a3b",
+        "port": 11439,
+        "binary": QWEN4_SERVER,
+    },
 }
 
 
@@ -65,7 +76,8 @@ def pids(port: int) -> list[int]:
 
 def start(name: str) -> int:
     lane = LANES[name]
-    port, gguf = lane["port"], BASE / lane["model"]
+    port = lane["port"]
+    gguf = pathlib.Path(lane.get("path") or (BASE / lane["model"]))
     if not gguf.exists():
         print(f"❌ {name}: 模型文件缺失 {gguf}")
         return 1
@@ -75,8 +87,11 @@ def start(name: str) -> int:
     LOGS.mkdir(parents=True, exist_ok=True)
     # 刻意不加 --no-warmup：这两条泳道是常驻的，启动期多花几秒做预处理，
     # 换掉的是"重启后第一个真实用户吃下 Metal kernel 编译"的 6s 首请求。
-    cmd = [LLAMA_SERVER, "-m", str(gguf), "--alias", lane["alias"],
-           "--host", "127.0.0.1", "--port", str(port), *COMMON]
+    cmd = [lane.get("binary") or LLAMA_SERVER, "-m", str(gguf), "--alias", lane["alias"],
+           "--host", "127.0.0.1", "--port", str(port)]
+    if lane.get("mmproj"):
+        cmd += ["--mmproj", lane["mmproj"]]
+    cmd += COMMON
     fh = open(LOGS / f"{name}.log", "a", encoding="utf-8")
     # 必须 start_new_session：调用方的进程组退出时会连带杀掉它起的子进程，
     # 常驻服务不能挂在调用方的生命周期上。

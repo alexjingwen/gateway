@@ -165,6 +165,29 @@ MEMORY_RESERVE_RATIO = _env_num("TG_MEMORY_RESERVE_RATIO", 0.10, cast=float,
 # 不用模型的 max_ctx——262144 的 KV 是 65GB，按它算会把所有模型都判成超限；
 # 也不用 footprint_theoretical（同为 max_ctx），同样失真。
 MEMORY_KV_BASIS_TOKENS = _env_num("TG_MEMORY_KV_BASIS_TOKENS", 8192, minimum=1024)
+
+# ---- 驻留（是否已在内存里）----
+# 选模型时"要不要把它加载进内存"是一条独立成本，和"它跑得快不快"不是一回事：
+#   · 冷加载是**这一次**要多等的时间（gpt-oss 1.8s、qwen3.8:27b 页缓存冷时 12.6s），
+#     这段等待加进 t_est，speed 因子自然就会把它当成本算；
+#   · 但加载还会**挤掉别人**（Ollama 按 LRU 换出，被换出的会话下一轮又变冷），
+#     这笔账不落在本次等待上，所以单独作为 resident 因子：
+#       已在内存           1.00
+#       冷加载但内存装得下 0.75（只是多一步，不伤别人）
+#       冷加载且要换出别的 0.35（别人下次也得重加载）
+# 常驻上游（gmlx / llama-server）端口一通权重就在内存里，永远算"已在内存"。
+RESIDENT_SCORE = {"hot": 1.0, "cold": 0.75, "evict": 0.35}
+# 未知加载耗时时的粗估：固定开销 + 权重按磁盘读速折算（实测 qwen3-30b 18.6GB/4.7s≈4GB/s
+# 是页缓存热的数字，冷盘约 1.5GB/s，取后者以免低估）
+RESIDENT_LOAD_FIXED_S = _env_num("TG_RESIDENT_LOAD_FIXED_S", 1.0, cast=float, minimum=0.0)
+RESIDENT_LOAD_GBPS = _env_num("TG_RESIDENT_LOAD_GBPS", 1.5, cast=float, minimum=0.1)
+
+# 带 tools 的请求最小参数量（B）。工具调用是"格式敏感 + 多步"的任务，4B 级模型错一次
+# 要重跑整轮，比等 20 秒贵。实测 2026-12-06 一条 14k 带工具请求退到 qwen3-4b：
+# 18.9s、speed 0.46、latency 0.05，agent_text 0.77 比 flash 0.92 低 15 个点。
+# 没有替代候选时仍放行（宁可能力不足有个兜底，也不在这里谎报无候选）。
+TOOL_MIN_PARAMS_B = _env_num("TG_TOOL_MIN_PARAMS_B", 7.0, cast=float, minimum=0.0)
+
 # 额外排除的模型（逗号分隔），与 config.json 的 global.deny_models / global.auto_exclude 叠加生效
 AUTO_EXCLUDE = {m.strip() for m in os.environ.get("TG_AUTO_EXCLUDE", "").split(",") if m.strip()}
 
@@ -307,9 +330,18 @@ AUTO_TIER_DEEP_CHARS = _env_num("TG_AUTO_TIER_DEEP_CHARS", 3000, minimum=1)
 #   quant   量化保真                               默认 0.10
 #   speed   速度收益（长上下文吞吐，实测耗时越短越高）默认 0.30
 #   latency 响应时间（首 token + 短输出，实时场景）  默认 0（常驻但不加权）
+#   resident 是否已在内存：冷加载/是否要换出别的模型   默认 0.10
+#   cache   会话粘性（前缀复用省下的秒数）            默认 0（见下）
 # **分档、质量、速度三者等权**：没有任何一项是隐含前提，最终按加权求和决定。
 # speed 用实测耗时而非参数量——实测 122B 在 3k~20k 上下文比 8B 快，参数量反推会给出反向结论。
 # 未启用的因子（权重 0 或未配置偏好表）从分母中剔除，不会拉低分数。
+#
+# cache 为什么默认 0（2026-12-07）：前缀复用的收益**已经**通过 t_eff = t_full − saved
+# 进到 speed 里，再单独给一个 0.15 的因子等于同一件事计两遍。实测后果是正反馈锁定：
+# ≥32k 的 95 次请求里 93 次给了 flash——不是因为它更快（15k 档 flash 46 tps，是五条
+# 泳道里最慢的），而是因为"上次也给了 flash，前缀还在它那儿"。缓存省 14s 在 cache
+# 因子上值 0.82×0.15，在 speed 上只值 0.019，量级差 6 倍，慢模型靠存量缓存就能自我加固。
+# 关掉后仍保留 prefix cache 索引与观测（日志里照写"前缀命中 N tok，省 X s"）。
 #
 # latency 与 speed 是两个不同口径：speed 是 5k 上下文、200 token 输出的 decode 吞吐；
 # latency 是 ~60 字符 prompt、24 token 输出的 TTFT 与端到端时间。实测两者排序不一致
@@ -317,7 +349,7 @@ AUTO_TIER_DEEP_CHARS = _env_num("TG_AUTO_TIER_DEEP_CHARS", 3000, minimum=1)
 AUTO_WEIGHTS = _parse_weight_map(
     os.environ.get("TG_AUTO_WEIGHTS", ""),
     {"tier": 0.30, "quality": 0.30, "speed": 0.30, "latency": 0.0,
-     "pref": 0.15, "quant": 0.10, "memory": 0.0, "cache": 0.15},
+     "pref": 0.15, "quant": 0.10, "memory": 0.0, "cache": 0.0, "resident": 0.10},
 )
 
 # 急需档权重：请求显式标记为实时/急需时启用（见 _req_urgent_mark）。
@@ -326,7 +358,7 @@ AUTO_WEIGHTS = _parse_weight_map(
 AUTO_WEIGHTS_URGENT = _parse_weight_map(
     os.environ.get("TG_AUTO_WEIGHTS_URGENT", ""),
     {"tier": 0.15, "quality": 0.15, "speed": 0.10, "latency": 0.45,
-     "pref": 0.10, "quant": 0.05, "memory": 0.0, "cache": 0.08},
+     "pref": 0.10, "quant": 0.05, "memory": 0.0, "cache": 0.0, "resident": 0.05},
 )
 
 # 急需标记：请求头优先（零副作用），其次请求体字段（转发前会剥离）。
@@ -2212,7 +2244,10 @@ def _mem_stats():
 
 
 _MEM_CACHE = {"t": 0.0, "v": None}
-_MEM_LOADED = {"t": 0.0, "v": set()}
+_MEM_LOADED = {"t": 0.0, "v": set(), "key": frozenset()}
+# 哪些上游是"会把模型卸出去"的（Ollama：/api/ps 可列可卸）。只有这类上游才有
+# 冷加载这条路径；gmlx / llama-server 是常驻进程，端口一通权重就在内存里。
+_MEM_OLLAMA_HOSTS = {"t": 0.0, "v": set()}
 
 
 def _mem_stats_cached(ttl: float = 10.0):
@@ -2243,40 +2278,108 @@ def _loaded_models_cached(hosts, ttl: float = 8.0):
     Ollama 用 /api/ps（只列已加载）；llama-server / gmlx 泳道是常驻进程，
     端口能连就说明权重已经在内存里。判断错方向的代价不对称：漏判会让已在
     跑的模型被算一次增量（可能误杀），误判成"已加载"则低估占用（可能放行超限）。
+
+    缓存**按 host 集合分键**：候选池每轮可能不同（比如显式点名只在某个泳道上的
+    模型），拿另一批 host 的结果当答案会把常驻泳道的模型误判成"没加载"，
+    于是给它算一次整份权重的增量，内存门控会把它直接摘掉。
     """
     now = time.time()
-    if _MEM_LOADED["v"] and (now - _MEM_LOADED["t"]) < ttl:
+    key = frozenset((h or "").rstrip("/") for h in hosts)
+    if _MEM_LOADED["key"] == key and _MEM_LOADED["t"] > 0 and (now - _MEM_LOADED["t"]) < ttl:
         return _MEM_LOADED["v"]
-    names = set()
-    for host in hosts:
-        if not _port_open(host):
+    names, ollama = set(), set()
+    degraded = False          # 有上游探测失败（超时/连不上），本轮结果不完整
+    for host in key:
+        if not host or not _port_open(host):
             continue
         # 两条探测必须分清，否则判断会反向：
         #   Ollama 的 /v1/models 返回**全部已安装**模型（不是已加载），拿它当驻留
         #   会把每个候选都算成 need=0，门控形同虚设（实测 0.35 预留都拦不住任何模型）。
         #   所以 Ollama 只信 /api/ps。
         #   llama-server / gmlx 没有 /api/ps，/v1/models 返回的就是它当前加载的那一个。
-        is_ollama = False
+        #
+        # 关键：**只有 404 才能判"不是 Ollama"**。以前把任何异常都当成"不是 Ollama"，
+        # 于是 Ollama 正在生成、/api/ps 超过 2s 时就会回落到 /v1/models——那返回的是
+        # 全部已安装模型，一次超时就能把整池候选都标成"已驻留"，内存门控静默失效。
+        # 现在超时归为 degraded：不回落、不写缓存，下次重试。
+        state = "error"
         try:
             req = urllib.request.Request(host.rstrip("/") + "/api/ps")
-            with urllib.request.urlopen(req, timeout=2.0) as r:
+            with urllib.request.urlopen(req, timeout=3.0) as r:
                 for m in (json.loads(r.read() or b"{}").get("models") or []):
                     if m.get("name"):
                         names.add(m["name"])
-            is_ollama = True
+            state = "ollama"
+            ollama.add(host)
+        except urllib.error.HTTPError as e:
+            state = "not_ollama" if e.code in (404, 405) else "error"
         except Exception:
-            is_ollama = False
-        if not is_ollama:
+            state = "error"
+        if state == "error":
+            degraded = True
+            continue
+        if state == "not_ollama":
             try:
                 req = urllib.request.Request(host.rstrip("/") + "/v1/models")
-                with urllib.request.urlopen(req, timeout=2.0) as r:
+                with urllib.request.urlopen(req, timeout=3.0) as r:
                     for m in (json.loads(r.read() or b"{}").get("data") or []):
                         if m.get("id"):
                             names.add(m["id"])
             except Exception:
-                pass
-    _MEM_LOADED.update({"t": now, "v": names})
+                degraded = True
+    if degraded:
+        # 探测不完整：保留上一轮（同 host 集合）已知的答案，尤其是 _mark_model_loaded
+        # 刚补进来的那条。否则一次生成中的 3s 超时就会让驻留模型被打回 cold，
+        # 白算 1.8s 冷加载（实测出现过：连发两条，第二条墙钟 0.59s 却记 cold）。
+        if _MEM_LOADED["key"] == key and _MEM_LOADED["v"]:
+            names |= set(_MEM_LOADED["v"])
+        # 缩短 TTL 让下次立刻重试，而不是把一个残缺答案钉住 8 秒
+        _MEM_LOADED.update({"t": now - ttl + 3.0, "v": names, "key": key})
+    else:
+        _MEM_LOADED.update({"t": now, "v": names, "key": key})
+    _MEM_OLLAMA_HOSTS.update({"t": now, "v": ollama})
     return names
+
+
+def _model_in_loaded(model: str, loaded) -> bool:
+    """model 是否在"已驻留"集合里（容忍 tag 省略）。
+
+    候选池里的名字可能不带 tag（qwen3-4b）而 /api/ps 报全名（qwen3.5:4b），
+    只做精确匹配会把真正在跑的模型判成冷的。反向不做：带 tag 的候选不靠前缀猜，
+    同族不同尺寸（qwen3-4b / qwen3-30b）前缀相同，猜错就是"放行一个要冷加载的"。
+    """
+    if not model or not loaded:
+        return False
+    if model in loaded:
+        return True
+    if ":" in model:
+        return False
+    return any(str(x).split(":", 1)[0] == model for x in loaded)
+
+
+def _res_state(res: Optional[dict]) -> str:
+    """把驻留状态压成一个可比较的字符串（用于判断池内是否恒定/日志标记）。"""
+    if not res:
+        return "?"
+    if res.get("hot"):
+        return "hot"
+    return "evict" if res.get("evict") else "cold"
+
+
+def _mark_model_loaded(model: str) -> None:
+    """请求成功后把该模型记成已驻留。
+
+    驻留集合有 8s 探测缓存，而一次成功返回正好证明"它现在就在内存里"。
+    不补这一笔，紧接着的下一个请求会继续把它算成 1.8s 冷加载，于是可能被判给
+    一个质量更低的常驻模型——实测同一 prompt 连发两条：第二条墙钟 0.59s，
+    日志却仍写"需冷加载 1.8s"，就是这条缓存陈旧造成的。
+    """
+    if not model:
+        return
+    v = _MEM_LOADED["v"]
+    if v is not None:
+        v.add(model)
+
 
 
 def _gpu_stats():
@@ -3712,6 +3815,17 @@ def _auto_decision(req_model: str, picked: str, host: str, why: str) -> dict:
             continue
     if sc:
         d["scores"] = sc
+    # 驻留：本次选中的模型是否要冷加载、加载多少秒。单独成字段而不是只留在 why 里，
+    # 才能回答"这台机器一天有几次请求在等权重读盘"——那是可优化的延迟，而不是噪声。
+    m = re.search(r"resident=[\d.]+\[(hot|cold\+evict|cold)", w)
+    if m:
+        d["resident"] = m.group(1)
+    m = re.search(r"需冷加载 ([\d.]+)s", w)
+    if m:
+        try:
+            d["load_s"] = round(float(m.group(1)), 2)
+        except ValueError:
+            pass
     return d
 
 
@@ -3905,6 +4019,26 @@ class PrefixCacheIndex:
 PREFIX_CACHE = PrefixCacheIndex()
 
 
+def _key_id(api_key: str) -> str:
+    """把 API key 归一成"可落盘的标识"：前 12 位 + 6 位 sha256。
+
+    原样写进 usage.jsonl 等于把一把能直接调用的钥匙摊在磁盘上：127 天、15.7 万行
+    全是 `sk-ollama-<32 hex>` 明文，日志被分享/打包/上传就跟着泄露。改成本地可逆
+    的形式不可能，所以保留前 12 位（够人认、够现有 `startswith(key[:8])` 过滤）
+    再加 6 位哈希（区分前缀相同的不同 key）。
+
+    配额计数、账本、/stats 都用这个 id——**必须是同一个函数**，否则恢复历史时
+    键对不上，重启后日额度会从 0 开始，限额形同虚设。
+    """
+    s = (api_key or "").strip()
+    if not s:
+        return "anon"
+    if "…" in s:                       # 已经归一过（幂等）
+        return s
+    h = hashlib.sha256(s.encode()).hexdigest()[:6]
+    return (s[:12] if len(s) > 12 else s[:4]) + "…" + h
+
+
 class UsageTracker:
     """跟踪每个 Key 的用量，内存统计 + JSONL 持久化"""
 
@@ -3934,7 +4068,7 @@ class UsageTracker:
                             continue
                         try:
                             r = json.loads(line)
-                            k = r.get("api_key", "unknown")
+                            k = _key_id(r.get("api_key") or "unknown")
                             d = r.get("date", get_today())
                             m = d[:7]
                             t = r.get("total_tokens", 0)
@@ -3963,6 +4097,8 @@ class UsageTracker:
                client_ip: str, stream: bool, extra: Dict[str, Any] | None = None):
         today = get_today()
         month = today[:7]
+        # 归一成落盘标识：内存字典、账本、/stats 用同一个 id，恢复历史才对得上
+        api_key = _key_id(api_key)
 
         # 速度因子数据源：record 内部会按「上游 id + 别名」双记，这里只需调一次
         MODEL_LATENCY.record(model, prompt_tokens, elapsed_s)
@@ -4002,6 +4138,7 @@ class UsageTracker:
 
     def check_quota(self, api_key: str, key_cfg: dict, est_tokens: int) -> Tuple[bool, str]:
         """检查额度是否超限，返回(是否允许, 原因)"""
+        api_key = _key_id(api_key)          # 与 record/restore 同一口径
         today = get_today()
         month = today[:7]
         with state_lock:
@@ -4142,6 +4279,14 @@ def _wait_inflight_drain() -> None:
 
 # ---------- HTTP 请求处理器 ----------
 class GatewayHandler(http.server.BaseHTTPRequestHandler):
+
+    # do_POST 会在入口重置这三个；do_GET 走共享代理路径（/v1/models 之类）时
+    # 到不了那行，于是 `self._auto_resolved` 自证不存在 → AttributeError 500
+    # （2026-12-06 实测 3 次，客户端只看到 500，日志才有一行 traceback）。
+    # 给类默认值，让任何入口都安全；实例赋值仍然覆盖它。
+    _auto_resolved = None
+    _auto_tier_label = ""
+    _auto_dec = None
 
     def log_message(self, format, *args):
         return  # 禁用默认 HTTP 日志
@@ -5156,7 +5301,9 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                              policy: dict, prio: List[str],
                              ctx: dict, speed: Optional[float] = None,
                              lat: Optional[float] = None,
-                             cache: Optional[float] = None) -> Tuple[float, str]:
+                             cache: Optional[float] = None,
+                             drop: Optional[set] = None,
+                             res: Optional[dict] = None) -> Tuple[float, str]:
         """多维加权综合打分（0~1，越大越好），返回 (分数, 各因子明细)。
 
         因子（默认权重见 AUTO_WEIGHTS）：
@@ -5166,10 +5313,14 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                     总分，再缺失回退候选池内参数量的对数位置                    0.30
           speed   速度收益：实测耗时归一化（LatencyStats）/长上下文吞吐基准      0.30
           latency 响应时间：实测 TTFT+短输出（长上下文下含未命中的 prefill）      0.00
-          cache   会话粘性：这段前缀在本模型上还能复用多少 prefill（省下的秒数） 0.15
+          cache   会话粘性：这段前缀在本模型上还能复用多少 prefill（省下的秒数） 0.00
           pref    显式偏好：config global.auto_quality 表内位置（越靠前越高）0.15
           quant   量化保真：F32/BF16 > Q8 > Q6 > Q5 > Q4 > Q3/Q2            0.10
           memory  内存占用：权重+RSS+KV 实测占用，越大越好（可选，默认关闭）  0.00
+          resident 是否已在内存：已在 1.0 / 冷加载 0.75 / 冷加载且要换出别人 0.35  0.10
+
+        冷加载**等的秒数**不进这个因子（它在 t_eff 里，由 speed 体现），这里只计价
+        "要不要搬权重、搬了会不会挤掉别人"——两件事口径不同，混在一个数里会重复扣分。
 
         **三项主因子等权**：分档、质量、速度各自独立打分、按权重求和，不存在"先按档位
         筛选再按质量选"的硬顺序。权重可由 config global.auto_weights / TG_AUTO_WEIGHTS 调整。
@@ -5250,12 +5401,44 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                                  if m_spec is not None else 0.5)
         if prio:
             factors["pref"] = (0.85 ** prio.index(model)) if model in prio else 0.0
+        _res_tag = ""
+        if float(weights.get("resident", 0) or 0) > 0:
+            # 状态未知（探测失败/没传）时不罚：给 1.0 让它在池内恒定、被 _const 剔除，
+            # 而不是凭"探测不到"把整池候选无差别压低——那等于用一个故障做决策。
+            if not res:
+                factors["resident"] = RESIDENT_SCORE["hot"]
+                _res_tag = "?"
+            elif res.get("hot"):
+                factors["resident"] = RESIDENT_SCORE["hot"]
+                _res_tag = "hot"
+            elif res.get("evict"):
+                factors["resident"] = RESIDENT_SCORE["evict"]
+                _res_tag = "cold+evict"
+            else:
+                factors["resident"] = RESIDENT_SCORE["cold"]
+                _res_tag = "cold"
+        # 候选池内恒定的因子对排序毫无贡献（每个候选加的是同一个常数），却按权重把
+        # 总分的量纲往该常数上压：5 个候选全是 4bit 时 quant 恒为 0.17，score_total
+        # 于是被压到 0.71 一带，和"质量差"看起来一样。池内恒定的维度直接移出分子
+        # 分母——argmax 不变，但分数恢复成可读、可跨请求比较的绝对量。
+        for _k in (drop or ()):
+            factors.pop(_k, None)
         total_w = sum(max(0.0, weights.get(k, 0.0)) for k in factors)
         if total_w <= 0:
             total_w = float(len(factors)) or 1.0
             weights = {k: 1.0 for k in factors}
         score = sum(max(0.0, weights.get(k, 0.0)) * v for k, v in factors.items()) / total_w
-        detail = " ".join(f"{k}={v:.2f}" for k, v in factors.items() if weights.get(k, 0.0) > 0)
+        def _fmt(k: str, v: float) -> str:
+            s = f"{k}={v:.2f}"
+            if k == "resident" and _res_tag:
+                tail = ""
+                if _res_tag.startswith("cold") and res and res.get("load_s"):
+                    tail = f" {res['load_s']:.1f}s"
+                s += f"[{_res_tag}{tail}]"
+            return s
+
+        detail = " ".join(_fmt(k, v) for k, v in factors.items()
+                          if weights.get(k, 0.0) > 0)
         if task and q_task is not None:
             detail += f" [{task}={q_task:.2f}]"
         return max(0.0, min(1.0, score)), detail
@@ -5277,12 +5460,31 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
             return int(pb * 1.1 * 2 ** 30)
         return 0
 
-    def _auto_mem_filter(self, cands, cfg: dict):
-        """按"总量 − 预留"排除会被迫吃 swap 的候选，返回 (保留的候选, 说明)。
+    def _auto_load_s(self, model: str, host: str = "") -> float:
+        """把该模型搬进内存要多少秒（0 表示本来就在内存里/不需要加载）。
 
-        已驻留的模型不计增量：它的占用已经在 used 里，再算一次会把它自己判超限，
-        表现为"内存一紧就把正在服务的模型踢掉"，比 OOM 更难查。
+        spec 里的 `memory.load_s` 是实测值（bench_load.py）。没有实测时只对
+        "会把模型卸出去的上游"（Ollama）按权重大小粗估：常驻上游（gmlx /
+        llama-server）端口一通权重就在内存里，硬给它编一个加载耗时会把它
+        无端压到冷模型之下——实测最慢的那档反而是 122B 的 flash（50 tps），
+        它恰恰是唯一"永不冷加载"的。
         """
+        mem = ((load_model_spec().get(model) or {}).get("memory") or {})
+        v = mem.get("load_s")
+        if v is not None:
+            try:
+                return max(0.0, float(v))
+            except (TypeError, ValueError):
+                pass
+        if (host or "").rstrip("/") not in _MEM_OLLAMA_HOSTS["v"]:
+            return 0.0
+        need = self._auto_mem_need(model, host)
+        if need <= 0:
+            return 0.0
+        return RESIDENT_LOAD_FIXED_S + need / (RESIDENT_LOAD_GBPS * 2 ** 30)
+
+    def _auto_mem_cap(self, cfg: dict):
+        """返回 (total, used, cap, reserve)；数据缺失或门控关闭时返回 None。"""
         st = _mem_stats_cached()
         reserve = cfg.get("global", {}).get("memory_reserve_ratio", MEMORY_RESERVE_RATIO)
         try:
@@ -5290,13 +5492,48 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
         except (TypeError, ValueError):
             reserve = MEMORY_RESERVE_RATIO
         if not st or not st.get("total") or reserve <= 0:
-            return cands, ""
+            return None
         total, used = st["total"], st["used"]
         cap = total * (1.0 - max(0.0, min(0.9, reserve)))
+        return total, used, cap, reserve
+
+    def _auto_residency(self, cands, cfg: dict) -> Dict[str, dict]:
+        """每个候选的驻留状态：{model: {hot, load_s, need, evict}}。
+
+        hot     已在内存里（/api/ps 列出，或常驻上游端口可用）
+        load_s  冷加载要等多少秒（hot 恒 0）
+        evict   这次加载会不会把**别人的**模型挤出去（Ollama 按 LRU 换出）
+
+        两个成本分开记：load_s 落在"这一次要等多久"（进 t_eff，speed 因子据此比较）；
+        evict 落在"这次让系统付出什么"（resident 因子）。合成一个数会重复计价——
+        换出的代价不是本次等待，而是下一个请求的冷启动。
+        """
+        loaded = _loaded_models_cached({h for _m, h in cands})
+        cap_info = self._auto_mem_cap(cfg)
+        out = {}
+        for m, h in cands:
+            hot = _model_in_loaded(m, loaded)
+            need = 0 if hot else self._auto_mem_need(m, h)
+            evict = bool(cap_info and need > 0
+                         and cap_info[1] + need > cap_info[2])
+            out[m] = {"hot": hot, "need": need, "evict": evict,
+                      "load_s": 0.0 if hot else self._auto_load_s(m, h)}
+        return out
+
+    def _auto_mem_filter(self, cands, cfg: dict):
+        """按"总量 − 预留"排除会被迫吃 swap 的候选，返回 (保留的候选, 说明)。
+
+        已驻留的模型不计增量：它的占用已经在 used 里，再算一次会把它自己判超限，
+        表现为"内存一紧就把正在服务的模型踢掉"，比 OOM 更难查。
+        """
+        cap_info = self._auto_mem_cap(cfg)
+        if not cap_info:
+            return cands, ""
+        total, used, cap, reserve = cap_info
         loaded = _loaded_models_cached({h for _m, h in cands})
         keep, drop = [], []
         for m, h in cands:
-            need = 0 if m in loaded else self._auto_mem_need(m, h)
+            need = 0 if _model_in_loaded(m, loaded) else self._auto_mem_need(m, h)
             if need <= 0 or used + need <= cap:
                 keep.append((m, h))
             else:
@@ -5398,6 +5635,14 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
             if dropped:
                 note += f"；带工具请求，已排除 {dropped} 个不支持 tools 的模型"
             if tooled:
+                # 工具调用再叠一道"参数量下限"：支持 tools 不等于能可靠调用。
+                # 小模型在长上下文里更容易漏字段/编参数，重跑一轮的代价远大于等一会儿。
+                big = [(m, h) for m, h in tooled
+                       if (self._auto_param_b(m, h) or 0) >= TOOL_MIN_PARAMS_B]
+                if big and len(big) < len(tooled):
+                    note += ("；带工具请求排除 %d 个 <%.0fB 模型（工具调用格式易错）"
+                             % (len(tooled) - len(big), TOOL_MIN_PARAMS_B))
+                    return big, note + note_bad
                 return tooled, note + note_bad
             # 全部未知/不支持：仍把原池交出去，让上游给出确切原因，别在这里谎报"无候选"
             return base, note + "；带工具请求但候选均未声明支持 tools" + note_bad
@@ -5501,6 +5746,10 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                 # 各候选的耗时里扣掉，而不是把"当轮最优"独立地重新算一遍。
                 hits = PREFIX_CACHE.hits(req) if p_hat >= PREFIX_MIN_TOKENS else {}
                 lat_w = float((policy.get("weights") or {}).get("latency", 0) or 0)
+                # 驻留状态：谁已经在内存里、谁要冷加载多少秒、谁的加载会挤掉别人。
+                # 这是"选模型"与"读磁盘"之间唯一的连接点——没有它，一个刚被 Ollama
+                # 换出的 27B 在打分上和常驻的 30B 一模一样。
+                res_map = self._auto_residency(cands, cfg)
                 t_est = {}
                 for (m, _h) in cands:
                     t = MODEL_LATENCY.estimate(m, p_hat)
@@ -5521,10 +5770,29 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                         c_tok, c_age = hits.get(f"{m}|{h}", (0.0, 0.0))
                         credit = PREFIX_CACHE.credit(c_tok, c_age)
                         saved = self._auto_cache_saved(m, t_full, credit)
-                    t_eff = max(0.05, t_full - saved) if t_full is not None else None
+                    # 冷加载的秒数是**这一次真的要等**的时间，必须进 t_eff：
+                    # 否则一个要等 12.6s 加载、然后快 10% 的模型会被判成比常驻的更快。
+                    # 但它是常数、不是 prefill，所以只在"有效耗时"上加，不进 t_full
+                    # （t_full 参与缓存省秒数的比例上限，混进加载时间会虚增抵扣）。
+                    _ls = (res_map.get(m) or {}).get("load_s") or 0.0
+                    t_eff = (max(0.05, t_full - saved) + _ls) if t_full is not None else None
                     pre.append({"m": m, "h": h, "pb": pb, "t_full": t_full,
-                                "credit": credit, "saved": saved, "t_eff": t_eff})
+                                "credit": credit, "saved": saved, "t_eff": t_eff,
+                                "load_s": _ls})
                 t_min = min((e["t_eff"] for e in pre if e["t_eff"]), default=None)
+                # 池内恒定的维度：所有候选同档量化时 quant 对选择零贡献，只稀释分数。
+                # 只在"整池一致"时才剔除，混合量化的池子里它仍然是有效区分项。
+                # resident 同理：全池都在内存里（或全都要冷加载）时它不区分任何候选。
+                _const = set()
+                if len({self._auto_quant_rank(e["m"], e["h"]) for e in pre}) <= 1:
+                    _const.add("quant")
+                if len({_res_state(res_map.get(e["m"])) for e in pre}) <= 1:
+                    _const.add("resident")
+                # 整池都没命中前缀缓存时，cache 对"选哪个"零贡献，却按 0.15 权重把
+                # 总分整体压掉一截（日志实测 cache 近零占比 100%，分数上限被压到 0.77）。
+                # 与 quant 同样的处理：只在整池一致时剔除，有任何一个候选能复用就保留。
+                if not any((e.get("saved") or 0.0) > 0 for e in pre):
+                    _const.add("cache")
                 for e in pre:
                     m, h, t_full, saved, t_eff = e["m"], e["h"], e["t_full"], e["saved"], e["t_eff"]
                     speed_v = lat_v = None
@@ -5538,10 +5806,12 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                         cache_v *= min(1.0, t_min / t_eff)
                     score, brk = self._auto_balanced_score(
                         m, h, e["pb"], tier, policy, prio, ctx, speed_v, lat=lat_v,
-                        cache=cache_v)
+                        cache=cache_v, drop=_const, res=res_map.get(m))
                     entries.append({"m": m, "h": h, "score": score, "desc": brk,
                                     "t_est": t_full, "cache": e["credit"], "saved": saved,
-                                    "t_eff": t_eff})
+                                    "t_eff": t_eff, "load_s": e["load_s"],
+                                    "hot": (res_map.get(m) or {}).get("hot", True),
+                                    "evict": (res_map.get(m) or {}).get("evict", False)})
                 entries.sort(key=lambda e: (-e["score"], e["m"]))
             else:
                 for m, h in cands:
@@ -5599,14 +5869,24 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                              f"（{pick['desc']}）")
                     _c = pick.get("cache") or 0
                     if _c > 0:
+                        _ls = pick.get("load_s") or 0
                         note += (f"；前缀命中 {_c:.0f}tok，省 {pick['saved']:.1f}s"
-                                 f"（估 {pick['t_eff']:.1f}s 而冷启 {pick['t_est']:.1f}s）")
+                                 f"（估 {pick['t_eff']:.1f}s"
+                                 + (f"，其中冷加载 {_ls:.1f}s" if _ls > 0 else "")
+                                 + f"；纯推理 {pick['t_est']:.1f}s）")
                         # 供用量日志/统计侧观测：这条请求靠会话粘性省了多少
                         self._auto_cache_hint = {"tokens": round(_c), "saved_s": round(pick["saved"], 2),
                                                  "t_eff": round(pick["t_eff"], 2),
-                                                 "t_cold": round(pick["t_est"], 2)}
+                                                 "t_cold": round(pick["t_est"], 2),
+                                                 "load_s": round(pick.get("load_s") or 0.0, 2)}
                 else:
                     note += f"；{tag}；质量优先 {pick['desc']}"
+                # 冷加载是用户能直接感知的等待，必须写进日志：否则"为什么这次慢了 12 秒"
+                # 只能靠翻 /api/ps 才知道是模型被换出去了。
+                _ls = pick.get("load_s") or 0
+                if _ls > 0:
+                    note += (f"；{pick['m']} 需冷加载 {_ls:.1f}s"
+                             + ("，且本次会换出其它模型" if pick.get("evict") else ""))
                 return pick["m"], pick["h"], note
 
             lowest = min(loads[e["m"]] for e in entries)
@@ -5617,6 +5897,10 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                          f"（{pick['score']:.3f}）")
             else:
                 note += f"；全部候选繁忙，在最低负载 {lowest} 中取质量最高者 {pick['desc']}"
+            _ls = pick.get("load_s") or 0
+            if _ls > 0:
+                note += (f"；{pick['m']} 需冷加载 {_ls:.1f}s"
+                         + ("，且本次会换出其它模型" if pick.get("evict") else ""))
             return pick["m"], pick["h"], note
 
         pool = cands
@@ -6860,9 +7144,15 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                 if _early:
                     _spawn_client_watch(self.connection, _on_client_gone, _watch_stop)
 
+                # `resp.read(8192)` 会**阻塞到凑满 8192 字节或 EOF**。响应体不足 8 KiB 时
+                # 第一次读就等到流结束，于是 _t_first ≈ 响应结束时刻，TTFT 被抹成总时长
+                # （实测 927 条账本里 96 条流式请求因此算不出首字时间）。
+                # read1 只要求"至少 1 字节"，既拿到真首块，也降低向客户端转发的粒度延迟。
+                _read_some = getattr(resp, "read1", None) or resp.read
+
                 while not client_gone:
                     try:
-                        chunk = resp.read(8192)
+                        chunk = _read_some(8192)
                     except (TimeoutError, ConnectionError, OSError,
                             http.client.HTTPException) as e:
                         silent = time.time() - last_data_at
@@ -7114,6 +7404,10 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
 
         # 负载画像：路由决策 + 延迟分段 + 缓存收益，随同一条账本落盘。
         # 全部 getattr 取值，缺字段就不写（老 handler 复用、异常路径都不会炸）。
+        # 成功返回即证明权重已在内存：补进驻留集合，免得 8s 探测缓存内的下一个
+        # 请求还把它算成冷加载（见 _mark_model_loaded）。
+        if getattr(self, "_resp_status", 200) == 200:
+            _mark_model_loaded(model_name)
         _dec = getattr(self, "_auto_dec", None) or {}
         _extra = {
             "req_model": _dec.get("req_model") or (original_req or {}).get("model") or model_name,
@@ -7121,12 +7415,20 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
             "upstream": upstream_host,
             "status": getattr(self, "_resp_status", None),
             "hdr_s": round(self._t_hdr - t0, 3) if getattr(self, "_t_hdr", None) else None,
-            "ttft_s": round(self._t_first - t0, 3) if getattr(self, "_t_first", None) else None,
+            # 非流式请求没有"首 token"这个概念：整段响应是一个块，_t_first 必然等于
+            # 结束时刻。以前照写进 ttft_s，账本里 798 条假 TTFT 就是这么来的。
+            # 现在显式记 None，让下游一眼能区分"没测"和"测得快"。
+            "ttft_s": (round(self._t_first - t0, 3)
+                       if (stream and getattr(self, "_t_first", None)) else None),
             "task": _dec.get("task"),
             "score_total": _dec.get("score_total"),
             "scores": _dec.get("scores"),
             "cands": _dec.get("cands"),
             "why": _dec.get("why"),
+            # 驻留：这次选中 hot 还是冷加载、加载了几秒。单独落字段而不是只留在 why，
+            # 才能统计"一天有多少请求在等权重读盘"（tools/log-audit.py 第 7 节）。
+            "resident": _dec.get("resident"),
+            "load_s": _dec.get("load_s"),
             "switched_from": _dec.get("switched_from"),
             "switch_reason": _dec.get("switch_reason"),
             # 上游连接尝试数：>1 即发生过连接级重试（Ollama 抖动）或 auto 降级换模。
@@ -7674,6 +7976,11 @@ def print_banner():
     print(f"  🧠 会话粘性:    前缀亲和 {'开' if AUTO_WEIGHTS.get('cache', 0) > 0 else '关'}"
           f"（cache 权重 {AUTO_WEIGHTS.get('cache', 0):.2f}，"
           f"最小 {PREFIX_MIN_TOKENS} tok，表 {PREFIX_IDX_MAX} 条 / TTL {PREFIX_IDX_TTL}s）")
+    _rw = AUTO_WEIGHTS.get("resident", 0)
+    print(f"  💾 驻留因子:    {'开' if _rw > 0 else '关'}"
+          f"（resident 权重 {_rw:.2f}，"
+          f"已在内存 {RESIDENT_SCORE['hot']:.2f} / 冷加载 {RESIDENT_SCORE['cold']:.2f}"
+          f" / 需换出 {RESIDENT_SCORE['evict']:.2f}；冷加载秒数并入耗时估计）")
     if use_https:
         print(f"  📜 证书文件:    {CERT_FILE}")
     print("")

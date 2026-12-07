@@ -2,204 +2,204 @@
   "schema": 1,
   "top_rss": [
     {
-      "pid": 41117,
+      "pid": 57086,
       "name": "llama-server",
-      "gib": 36.019
-    },
-    {
-      "pid": 77966,
-      "name": "llama-server",
-      "gib": 19.562
+      "gib": 24.957
     },
     {
       "pid": 79062,
       "name": "llama-server",
-      "gib": 5.043
-    },
-    {
-      "pid": 1372,
-      "name": "WorkBuddy Helper (Renderer)",
-      "gib": 0.952
+      "gib": 6.238
     },
     {
       "pid": 76180,
       "name": "llama-server",
-      "gib": 0.738
+      "gib": 3.869
     },
     {
-      "pid": 60395,
-      "name": "gmlx",
-      "gib": 0.623
+      "pid": 1372,
+      "name": "WorkBuddy Helper (Renderer)",
+      "gib": 1.059
+    },
+    {
+      "pid": 13217,
+      "name": "DeepSeek Harness",
+      "gib": 1.055
     },
     {
       "pid": 1385,
       "name": "Electron",
-      "gib": 0.422
+      "gib": 0.464
     },
     {
-      "pid": 1382,
-      "name": "DeepSeek Harness",
-      "gib": 0.414
+      "pid": 47174,
+      "name": "gmlx",
+      "gib": 0.385
     },
     {
-      "pid": 34998,
+      "pid": 47899,
       "name": "Electron",
-      "gib": 0.323
+      "gib": 0.367
     },
     {
-      "pid": 52554,
+      "pid": 64091,
+      "name": "Codex (Renderer)",
+      "gib": 0.353
+    },
+    {
+      "pid": 41566,
       "name": "ego lite",
-      "gib": 0.284
+      "gib": 0.307
+    },
+    {
+      "pid": 64021,
+      "name": "ChatGPT",
+      "gib": 0.28
     },
     {
       "pid": 1251,
       "name": "Electron",
-      "gib": 0.259
+      "gib": 0.256
     },
     {
-      "pid": 91541,
+      "pid": 34998,
       "name": "Electron",
-      "gib": 0.23
+      "gib": 0.248
     },
     {
-      "pid": 1979,
-      "name": "Spotlight",
-      "gib": 0.212
-    },
-    {
-      "pid": 1361,
+      "pid": 13204,
       "name": "DeepSeek Harness Helper (Render",
-      "gib": 0.21
-    },
-    {
-      "pid": 1370,
-      "name": "com.apple.WebKit.WebContent",
-      "gib": 0.204
-    },
-    {
-      "pid": 1262,
-      "name": "Messages",
-      "gib": 0.204
-    },
-    {
-      "pid": 1748,
-      "name": "com.docker.backend",
-      "gib": 0.191
+      "gib": 0.239
     },
     {
       "pid": 1274,
       "name": "Finder",
-      "gib": 0.175
+      "gib": 0.205
     },
     {
-      "pid": 1254,
+      "pid": 1370,
+      "name": "com.apple.WebKit.WebContent",
+      "gib": 0.195
+    },
+    {
+      "pid": 13196,
       "name": "DeepSeek Harness",
-      "gib": 0.161
+      "gib": 0.184
     },
     {
-      "pid": 74498,
-      "name": "SCIM_Extension",
-      "gib": 0.154
+      "pid": 1979,
+      "name": "Spotlight",
+      "gib": 0.182
+    },
+    {
+      "pid": 47900,
+      "name": "node",
+      "gib": 0.17
+    },
+    {
+      "pid": 1748,
+      "name": "com.docker.backend",
+      "gib": 0.164
+    },
+    {
+      "pid": 47889,
+      "name": "Electron",
+      "gib": 0.153
+    },
+    {
+      "pid": 47888,
+      "name": "Electron",
+      "gib": 0.152
+    },
+    {
+      "pid": 41607,
+      "name": "ego Helper (Aperitif)",
+      "gib": 0.148
     },
     {
       "pid": 1991,
       "name": "Docker Desktop",
-      "gib": 0.137
+      "gib": 0.141
     },
     {
-      "pid": 52562,
-      "name": "ego Helper (Aperitif)",
-      "gib": 0.131
-    },
-    {
-      "pid": 1257,
-      "name": "Safari",
-      "gib": 0.129
+      "pid": 1262,
+      "name": "Messages",
+      "gib": 0.14
     },
     {
       "pid": 1322,
       "name": "WorkBuddy Helper (GPU)",
-      "gib": 0.112
+      "gib": 0.138
     },
     {
-      "pid": 52667,
-      "name": "ego Helper (Aperitif Renderer)",
-      "gib": 0.108
+      "pid": 1257,
+      "name": "Safari",
+      "gib": 0.128
     },
     {
-      "pid": 1024,
-      "name": "suggestd",
-      "gib": 0.104
-    },
-    {
-      "pid": 1035,
-      "name": "mediaanalysisd",
-      "gib": 0.099
-    },
-    {
-      "pid": 608,
-      "name": "loginwindow",
-      "gib": 0.096
-    },
-    {
-      "pid": 18427,
-      "name": "Electron",
-      "gib": 0.092
+      "pid": 1078,
+      "name": "corespotlightd",
+      "gib": 0.122
     },
     {
       "pid": 1264,
       "name": "Mail",
+      "gib": 0.112
+    },
+    {
+      "pid": 64063,
+      "name": "Codex (Service)",
+      "gib": 0.107
+    },
+    {
+      "pid": 64095,
+      "name": "codex",
+      "gib": 0.103
+    },
+    {
+      "pid": 67595,
+      "name": "Codex (Renderer)",
+      "gib": 0.1
+    },
+    {
+      "pid": 74498,
+      "name": "SCIM_Extension",
+      "gib": 0.092
+    },
+    {
+      "pid": 41609,
+      "name": "ego Helper (Aperitif)",
       "gib": 0.091
     },
     {
-      "pid": 52665,
-      "name": "ego Helper (Aperitif Renderer)",
-      "gib": 0.09
+      "pid": 64100,
+      "name": "Codex (Service)",
+      "gib": 0.085
+    },
+    {
+      "pid": 608,
+      "name": "loginwindow",
+      "gib": 0.085
+    },
+    {
+      "pid": 67633,
+      "name": "cpa-gui",
+      "gib": 0.083
+    },
+    {
+      "pid": 13199,
+      "name": "DeepSeek Harness Helper",
+      "gib": 0.082
     },
     {
       "pid": 1498,
       "name": "node",
-      "gib": 0.089
-    },
-    {
-      "pid": 52563,
-      "name": "ego Helper (Aperitif)",
-      "gib": 0.085
+      "gib": 0.08
     },
     {
       "pid": 1256,
       "name": "Activity Monitor",
       "gib": 0.075
-    },
-    {
-      "pid": 52666,
-      "name": "ego Helper (Aperitif Renderer)",
-      "gib": 0.07
-    },
-    {
-      "pid": 1114,
-      "name": "NotificationCenter",
-      "gib": 0.069
-    },
-    {
-      "pid": 1714,
-      "name": "com.docker.backend",
-      "gib": 0.068
-    },
-    {
-      "pid": 1749,
-      "name": "com.docker.backend",
-      "gib": 0.067
-    },
-    {
-      "pid": 86251,
-      "name": "Electron",
-      "gib": 0.067
-    },
-    {
-      "pid": 1078,
-      "name": "corespotlightd",
-      "gib": 0.065
     }
   ],
   "models": {
@@ -217,8 +217,8 @@
       },
       "ctx_max": 131072,
       "kv_at_ctx_bytes": 12884901888,
-      "listener_pid": 60395,
-      "listener_rss_bytes": 1196343296
+      "listener_pid": 47174,
+      "listener_rss_bytes": 412975104
     },
     "gptoss": {
       "label": "gpt-oss:20b",
@@ -237,8 +237,8 @@
       "kv_source": "ollama /api/show model_info, f16 K+V",
       "ctx_max": 131072,
       "kv_at_ctx_bytes": 6442450944,
-      "listener_pid": 10881,
-      "listener_rss_bytes": 44761088
+      "listener_pid": 62300,
+      "listener_rss_bytes": 40796160
     },
     "mid": {
       "label": "Qwen3-30B-A3B Q4_K_M (MoE 3.3B active)",
@@ -255,7 +255,7 @@
       "ctx_max": 32768,
       "kv_at_ctx_bytes": 3221225472,
       "listener_pid": 76180,
-      "listener_rss_bytes": 16331014144
+      "listener_rss_bytes": 4154458112
     },
     "light": {
       "label": "Qwen3-4B Q4_K_M",
@@ -272,66 +272,24 @@
       "ctx_max": 32768,
       "kv_at_ctx_bytes": 4831838208,
       "listener_pid": 79062,
-      "listener_rss_bytes": 19247726592
+      "listener_rss_bytes": 6698483712
     },
-    "gemma4": {
-      "label": "Gemma4 8B Q4_K_M (vision+audio)",
-      "id": "gemma4:latest",
-      "weights_bytes": 9608350398,
-      "weights_source": "ollama /api/tags size",
-      "ollama_arch": {
-        "gemma4.attention.head_count_kv": 2,
-        "gemma4.attention.key_length": 512,
-        "gemma4.attention.key_length_swa": 256,
-        "gemma4.audio.block_count": 12,
-        "gemma4.block_count": 42,
-        "gemma4.context_length": 131072,
-        "gemma4.vision.block_count": 16,
-        "kv_bytes_per_token": 172032
+    "qwen4": {
+      "label": "Qwen4-35B-A3B UD-Q4_K_XL (MoE 3.8B active)",
+      "id": "qwen4-35b-a3b",
+      "weights_bytes": 36239364384,
+      "weights_source": "gguf files",
+      "kv_bytes_per_token": 83968,
+      "kv_source": "gguf metadata, f16 K+V",
+      "arch": {
+        "layers": 41,
+        "kv_heads": 2,
+        "head_dim": 256
       },
-      "kv_bytes_per_token": 172032,
-      "kv_source": "ollama /api/show model_info, f16 K+V",
-      "ctx_max": 131072,
-      "kv_at_ctx_bytes": 22548578304,
-      "listener_pid": 1631,
-      "listener_rss_bytes": 35471360
-    },
-    "qwen38": {
-      "label": "Qwen3.8-27B Q4_K_M (vision+tools)",
-      "id": "qwen3.8:27b",
-      "weights_bytes": 17741872154,
-      "weights_source": "ollama /api/tags size",
-      "ollama_arch": {
-        "qwen35.attention.head_count_kv": 4,
-        "qwen35.attention.key_length": 256,
-        "qwen35.block_count": 65,
-        "qwen35.context_length": 262144,
-        "kv_bytes_per_token": 266240
-      },
-      "kv_bytes_per_token": 266240,
-      "kv_source": "ollama /api/show model_info, f16 K+V",
-      "ctx_max": 262144,
-      "kv_at_ctx_bytes": 69793218560,
-      "listener_pid": 1631,
-      "listener_rss_bytes": 35471360
-    },
-    "qwen25vl": {
-      "label": "Qwen2.5-VL-3B Q4_K_M",
-      "id": "qwen2.5vl:3b",
-      "weights_bytes": 3200627168,
-      "weights_source": "ollama /api/tags size",
-      "ollama_arch": {
-        "qwen25vl.attention.head_count_kv": 2,
-        "qwen25vl.block_count": 36,
-        "qwen25vl.context_length": 128000,
-        "qwen25vl.vision.block_count": 32,
-        "kv_bytes_per_token": null
-      },
-      "kv_bytes_per_token": null,
-      "kv_source": "ollama /api/show model_info, f16 K+V",
-      "ctx_max": 128000,
-      "listener_pid": 1631,
-      "listener_rss_bytes": 35471360
+      "ctx_max": 32768,
+      "kv_at_ctx_bytes": 2751463424,
+      "listener_pid": 57086,
+      "listener_rss_bytes": 26797670400
     }
   }
 }

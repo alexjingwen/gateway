@@ -48,6 +48,11 @@ LOCK = BASE / "supervisor.lock"
 FLASH = "http://127.0.0.1:8090"                     # 大模型后端（内存大户）
 GATEWAY = "http://127.0.0.1:3000"                   # 网关（前端入口）
 LANE = "http://127.0.0.1:11436"                     # 泳道实例（gpt-oss）
+# 本地 llama-server 泳道。2026-12-07 之前它们只由 start-local-lanes.py 拉起、没有任何进程
+# 守着：进程一死，网关侧只表现为"候选少一个"，自动路由照常工作、日志也不报错，于是可以
+# 静默缺位几小时（11-23 那次 19.5 小时就是这么来的）。补进来才有"死了会被拉起来"。
+MID = "http://127.0.0.1:11437"                      # 本地泳道（qwen3-30b-a3b）
+LIGHT = "http://127.0.0.1:11438"                    # 本地泳道（qwen3-4b）
 
 # 2026-11-22 变更：3000 不再由 launchd 守 —— `com.token-gateway.server` 的 plist 与 launchd 里的
 # 缓存环境变量互相打架（改 plist 不生效；旧 job 在 `spawn scheduled` 状态每 ~10s 抢一次 3000，
@@ -56,7 +61,7 @@ LANE = "http://127.0.0.1:11436"                     # 泳道实例（gpt-oss）
 #
 # 仍然保留互斥：若发现 launchd 里的同名 job 又被加载（别人手工 bootstrap 回来），
 # `resolve_targets()` 会自动把 3000 让出去，绝不两边同时抢监听。
-DEFAULT_TARGETS = [FLASH, LANE, GATEWAY]
+DEFAULT_TARGETS = [FLASH, LANE, MID, LIGHT, GATEWAY]
 
 
 # ─────────────────────────── 载入两个引擎 ───────────────────────────
@@ -174,6 +179,12 @@ def restart_cmd_map() -> dict:
     lane = HERE / "start-ollama-lane.py"
     if lane.exists():
         out[LANE] = [py, str(lane)]
+    # 本地 llama-server 泳道共用一个启动脚本，按泳道名而不是端口指定——
+    # 脚本里的 LANES 才是模型/二进制/mmproj 的唯一事实来源。
+    sl = HERE / "start-local-lanes.py"
+    if sl.exists():
+        out[MID] = [py, str(sl), "--lane", "mid"]
+        out[LIGHT] = [py, str(sl), "--lane", "light"]
     return out
 
 
