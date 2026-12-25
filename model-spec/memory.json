@@ -290,6 +290,24 @@
       "kv_at_ctx_bytes": 2751463424,
       "listener_pid": 57086,
       "listener_rss_bytes": 26797670400
+    },
+    "qwen4omlx": {
+      "label": "Qwen4-35B-A3B oQ4e-mtp (oMLX 0.8.9, MoE 3.8B active)",
+      "id": "qwen4-35b-a3b-omlx",
+      "weights_bytes": 35221034500,
+      "weights_source": "oMLX model dir（7 safetensors + tokenizer/config，含配套）",
+      "kv_bytes_per_token": 83968,
+      "kv_source": "按同架构 qwen4 GGUF 元数据推算上界（41 层 f16 K+V）；oMLX 实际按需分配",
+      "arch": {
+        "layers": 41,
+        "kv_heads": 2,
+        "head_dim": 256
+      },
+      "ctx_max": 131072,
+      "kv_at_ctx_bytes": 11005853696,
+      "listener_pid": 41444,
+      "listener_rss_bytes": 10067623936,
+      "note": "oMLX 引擎；max_model_len=1048576，KV 由内存守卫按需分配；进程 RSS 不含全部 Metal 权重映射"
     }
   }
 }

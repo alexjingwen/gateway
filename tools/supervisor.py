@@ -53,6 +53,10 @@ LANE = "http://127.0.0.1:11436"                     # 泳道实例（gpt-oss）
 # 静默缺位几小时（11-23 那次 19.5 小时就是这么来的）。补进来才有"死了会被拉起来"。
 MID = "http://127.0.0.1:11437"                      # 本地泳道（qwen3-30b-a3b）
 LIGHT = "http://127.0.0.1:11438"                    # 本地泳道（qwen3-4b）
+# 2026-12-25：oMLX 引擎的 Qwen4 泳道（网关 qwen4omlx，rank 92，带图 auto 首选）。
+# 此前由一次性工具调用拉起、无守护：进程被回收后自动路由只是少一个候选，日志不报错，
+# 与 11-23 本地泳道静默缺位同类。纳入巡检后死了会被 start-omlx.py 拉起来。
+OMLX = "http://127.0.0.1:8000"                      # oMLX 本地推理（Qwen4-35B-A3B oQ4e）
 
 # 2026-11-22 变更：3000 不再由 launchd 守 —— `com.token-gateway.server` 的 plist 与 launchd 里的
 # 缓存环境变量互相打架（改 plist 不生效；旧 job 在 `spawn scheduled` 状态每 ~10s 抢一次 3000，
@@ -61,7 +65,7 @@ LIGHT = "http://127.0.0.1:11438"                    # 本地泳道（qwen3-4b）
 #
 # 仍然保留互斥：若发现 launchd 里的同名 job 又被加载（别人手工 bootstrap 回来），
 # `resolve_targets()` 会自动把 3000 让出去，绝不两边同时抢监听。
-DEFAULT_TARGETS = [FLASH, LANE, MID, LIGHT, GATEWAY]
+DEFAULT_TARGETS = [FLASH, LANE, MID, LIGHT, OMLX, GATEWAY]
 
 
 # ─────────────────────────── 载入两个引擎 ───────────────────────────
@@ -175,6 +179,9 @@ def restart_cmd_map() -> dict:
     out = {
         FLASH: [py, str(HERE / "start-flash.py"), "--timeout", "300"],
         GATEWAY: [py, str(HERE / "start-gateway.py")],
+        # 无条件登记：没登记时 tg_watchdog.restart() 会回退到 start-flash.py，
+        # 拿 8090 的启动命令去拉 8000 —— 比明确失败更糟。
+        OMLX: [py, str(HERE / "start-omlx.py")],
     }
     lane = HERE / "start-ollama-lane.py"
     if lane.exists():
@@ -489,6 +496,8 @@ def _selftest_body() -> int:
     cm = restart_cmd_map()
     check("8090 用 start-flash", pathlib.Path(cm[FLASH][1]).name, "start-flash.py")
     check("3000 用 start-gateway", pathlib.Path(cm[GATEWAY][1]).name, "start-gateway.py")
+    check("8000 用 start-omlx", pathlib.Path(cm[OMLX][1]).name, "start-omlx.py")
+    check("8000 在默认巡检目标中", OMLX in DEFAULT_TARGETS, True)
     missing = [c[1] for c in cm.values() if not pathlib.Path(c[1]).exists()]
     check("重启脚本都存在", missing, [])
 

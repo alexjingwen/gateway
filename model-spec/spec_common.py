@@ -99,6 +99,17 @@ MODELS = {
         "note": "Ollama 0.40.21 独立实例（0.40.15 无法加载 qwen4 架构）；"
                 "mmproj-F16 视觉；1M 原生上下文，此处限 32K",
     },
+    "qwen4omlx": {
+        "id": "qwen4-35b-a3b-omlx",
+        "label": "Qwen4-35B-A3B oQ4e-mtp (oMLX 0.8.9, MoE 3.8B active)",
+        "host": "http://127.0.0.1:8000",
+        "lane": "qwen4omlx",
+        "params_b": 35,
+        "quant": "oQ4e",
+        "gguf": [],
+        "note": "oMLX 0.8.9 MLX 引擎（QSA/GDN 内核 + MTP 投机解码）；"
+                "33 GB 权重常驻内存；1M 原生上下文（1,048,576）",
+    },
 }
 
 NO_THINK = {"chat_template_kwargs": {"enable_thinking": False}}

@@ -56,6 +56,16 @@
         "vision": "llama-server --mmproj mmproj-F16.gguf；实测 ocr01 验证码读出 K7Q2，与题面一致",
         "tools": "llama-server --jinja + tools 请求；实测返回 tool_calls(read_file, path=/etc/hosts)"
       }
+    },
+    "qwen4omlx": {
+      "id": "qwen4-35b-a3b-omlx",
+      "modality": "image+text",
+      "vision": true,
+      "tools": true,
+      "evidence": {
+        "vision": "oMLX /v1/chat/completions 图像输入；实测 256x256 形状图正确识别红圆/绿三角/蓝方",
+        "tools": "oMLX tool_choice=required get_weather 请求返回 tool_calls(get_weather, city=北京)；对照 GGUF :11439 同请求一致"
+      }
     }
   }
 }

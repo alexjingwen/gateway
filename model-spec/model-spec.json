@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "generated_at": "2026-12-06T18:01:02",
+  "generated_at": "2026-12-24T23:48:46",
   "machine": {
     "host": "openmac-studio",
     "arch": "Apple M3 Ultra",
@@ -190,7 +190,7 @@
           }
         },
         "decode_source": "live 2026-12-06 / llamacpp_timings",
-        "score": 0.417
+        "score": 0.3995
       },
       "latency": {
         "ttft_ms": 324.75,
@@ -297,7 +297,7 @@
       },
       "decision": {
         "quality": 0.9067,
-        "speed": 0.417,
+        "speed": 0.3995,
         "latency": 0.0,
         "memory": 0.0
       }
@@ -415,7 +415,7 @@
           }
         },
         "decode_source": "live 2026-12-06 / ollama_eval_duration",
-        "score": 0.9495
+        "score": 0.9096
       },
       "latency": {
         "ttft_ms": 132.85,
@@ -431,7 +431,7 @@
           }
         },
         "index_ms": 200.2,
-        "score": 0.899,
+        "score": 0.7495,
         "ttft_spread_ms": {
           "min": 132.3,
           "max": 140.0,
@@ -535,8 +535,8 @@
       },
       "decision": {
         "quality": 0.8649,
-        "speed": 0.9495,
-        "latency": 0.899,
+        "speed": 0.9096,
+        "latency": 0.7495,
         "memory": 0.8885
       }
     },
@@ -657,7 +657,7 @@
           }
         },
         "decode_source": "live 2026-12-06 / llamacpp_timings",
-        "score": 0.7306
+        "score": 0.6999
       },
       "latency": {
         "ttft_ms": 113.1,
@@ -673,7 +673,7 @@
           }
         },
         "index_ms": 204.5,
-        "score": 0.8862,
+        "score": 0.7388,
         "ttft_spread_ms": {
           "min": 106.1,
           "max": 136.5,
@@ -765,8 +765,8 @@
       },
       "decision": {
         "quality": 0.7351,
-        "speed": 0.7306,
-        "latency": 0.8862,
+        "speed": 0.6999,
+        "latency": 0.7388,
         "memory": 1.0
       }
     },
@@ -887,7 +887,7 @@
           }
         },
         "decode_source": "live 2026-12-06 / llamacpp_timings",
-        "score": 1.0
+        "score": 0.958
       },
       "latency": {
         "ttft_ms": 81.55,
@@ -903,7 +903,7 @@
           }
         },
         "index_ms": 166.3,
-        "score": 1.0,
+        "score": 0.8337,
         "ttft_spread_ms": {
           "min": 73.8,
           "max": 84.6,
@@ -995,8 +995,8 @@
       },
       "decision": {
         "quality": 0.7892,
-        "speed": 1.0,
-        "latency": 1.0,
+        "speed": 0.958,
+        "latency": 0.8337,
         "memory": 0.9747
       }
     },
@@ -1348,7 +1348,7 @@
           "x4_plus_flash": null
         },
         "decode_source": "live 2026-12-06 / llamacpp_timings",
-        "score": 0.6099
+        "score": 0.5843
       },
       "latency": {
         "ttft_ms": 162.6,
@@ -1362,7 +1362,7 @@
           "gptoss+flash": null
         },
         "index_ms": 287.9,
-        "score": 0.6373,
+        "score": 0.5316,
         "ttft_spread_ms": {
           "min": 161.6,
           "max": 171.3,
@@ -1442,9 +1442,171 @@
       },
       "decision": {
         "quality": 0.8445,
-        "speed": 0.6099,
-        "latency": 0.6373,
+        "speed": 0.5843,
+        "latency": 0.5316,
         "memory": 0.7523
+      }
+    },
+    "qwen4omlx": {
+      "id": "qwen4-35b-a3b-omlx",
+      "label": "Qwen4-35B-A3B oQ4e-mtp (oMLX 0.8.9, MoE 3.8B active)",
+      "endpoint": {
+        "host": "http://127.0.0.1:8000",
+        "lane": "qwen4omlx",
+        "via_gateway_model": "qwen4-35b-a3b-omlx"
+      },
+      "params_b": 35,
+      "quant": "oQ4e",
+      "ctx_max": 131072,
+      "note": "oMLX 0.8.9 MLX 引擎（QSA/GDN 内核 + MTP 投机解码）；33 GB 权重常驻内存；1M 原生上下文（1,048,576）",
+      "capabilities": {
+        "id": "qwen4-35b-a3b-omlx",
+        "modality": "image+text",
+        "vision": true,
+        "tools": true,
+        "evidence": {
+          "vision": "oMLX /v1/chat/completions 图像输入；实测 256x256 形状图正确识别红圆/绿三角/蓝方",
+          "tools": "oMLX tool_choice=required get_weather 请求返回 tool_calls(get_weather, city=北京)；对照 GGUF :11439 同请求一致"
+        }
+      },
+      "speed": {
+        "decode_5k_tps": 124.55,
+        "prefill_5k_tps": 723.4,
+        "prefill_ms_per_token": 1.3824,
+        "service_time_s": 3.53,
+        "by_prompt_size": {
+          "tiny": {
+            "elapsed_s": 1.73,
+            "prompt_tokens": 32.0,
+            "completion_tokens": 200.0,
+            "prefill_tps": 81.3,
+            "decode_tps": 133.25,
+            "decode_source": "upstream_usage",
+            "samples": 2
+          },
+          "1k": {
+            "elapsed_s": 1.8,
+            "prompt_tokens": 1022.0,
+            "completion_tokens": 200.0,
+            "prefill_tps": 705.35,
+            "decode_tps": 146.55,
+            "decode_source": "upstream_usage",
+            "samples": 2
+          },
+          "5k": {
+            "elapsed_s": 3.53,
+            "prompt_tokens": 5018.0,
+            "completion_tokens": 200.0,
+            "prefill_tps": 723.4,
+            "decode_tps": 124.55,
+            "decode_source": "upstream_usage",
+            "samples": 2
+          },
+          "15k": {
+            "elapsed_s": 4.71,
+            "prompt_tokens": 15017.0,
+            "completion_tokens": 200.0,
+            "prefill_tps": 922.65,
+            "decode_tps": 129.85,
+            "decode_source": "upstream_usage",
+            "samples": 2
+          }
+        },
+        "by_concurrency": {
+          "x2_light_mid": null,
+          "x3_plus_gptoss": null,
+          "x4_plus_flash": null
+        },
+        "decode_source": "upstream_usage",
+        "score": 1.0
+      },
+      "latency": {
+        "ttft_ms": 62.7,
+        "ttft_p95_ms": 68.7,
+        "e2e_short_ms": 154.5,
+        "e2e_blocking_ms": 154.5,
+        "completion_tokens": 11,
+        "samples": 5,
+        "spread": {
+          "min": 52.2,
+          "max": 73.2,
+          "cv_pct": 11.7
+        },
+        "concurrency": {
+          "light+mid": null,
+          "gptoss+flash": null
+        },
+        "index_ms": 99.4,
+        "score": 1.0
+      },
+      "quality": {
+        "score": 0.8397,
+        "score_source": "分族加权（418 题，无 objective/盲评）",
+        "by_task": {
+          "contest": {
+            "accuracy": 0.75,
+            "correct": 90,
+            "total": 120,
+            "errors": 0,
+            "skipped": false
+          },
+          "code": {
+            "accuracy": 0.93,
+            "correct": 93,
+            "total": 100,
+            "errors": 0,
+            "skipped": false
+          },
+          "agent_text": {
+            "accuracy": 0.84,
+            "correct": 126,
+            "total": 150,
+            "errors": 0,
+            "skipped": false
+          },
+          "agent_ocr": {
+            "accuracy": 0.875,
+            "correct": 42,
+            "total": 48,
+            "errors": 0,
+            "skipped": false
+          }
+        },
+        "task_accuracy": {
+          "contest": 0.75,
+          "code": 0.93,
+          "agent_text": 0.84,
+          "agent_ocr": 0.875
+        },
+        "objective_accuracy": null,
+        "objective_correct": null,
+        "objective_total": null,
+        "by_category": null,
+        "judge_norm": null,
+        "judge_dims": null,
+        "by_task_source": "quality_tasks.json（?）"
+      },
+      "memory": {
+        "weights_bytes": 35221034500,
+        "listener_rss_bytes": 10067623936,
+        "kv_bytes_per_token": 83968,
+        "kv_at_ctx_bytes": 11005853696,
+        "footprint_bytes": 35221034500,
+        "footprint_theoretical_bytes": 46226888196,
+        "footprint_basis": "rss (native llama-server, KV included)",
+        "arch": {
+          "layers": 41,
+          "kv_heads": 2,
+          "head_dim": 256
+        },
+        "measurement_note": "llama-server RSS 已含 KV/compute/prompt cache，直接用 max(weights, rss)；gmlx 权重走 Metal 缓冲、Ollama 权重在 runner 子进程，监听进程 RSS 会低估，故用 max(weights, rss+kv)",
+        "score": 0.7832
+      },
+      "decision": {
+        "quality": 0.8397,
+        "speed": 1.0,
+        "latency": 1.0,
+        "memory": 0.7832
       }
     }
   },

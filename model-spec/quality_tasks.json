@@ -16631,6 +16631,3557 @@
           "error": ""
         }
       ]
+    },
+    "qwen4omlx": {
+      "task_accuracy": {
+        "contest": 0.75,
+        "code": 0.93,
+        "agent_text": 0.84,
+        "agent_ocr": 0.875
+      },
+      "by_task": {
+        "contest": {
+          "accuracy": 0.75,
+          "correct": 90,
+          "total": 120,
+          "errors": 0,
+          "skipped": false
+        },
+        "code": {
+          "accuracy": 0.93,
+          "correct": 93,
+          "total": 100,
+          "errors": 0,
+          "skipped": false
+        },
+        "agent_text": {
+          "accuracy": 0.84,
+          "correct": 126,
+          "total": 150,
+          "errors": 0,
+          "skipped": false
+        },
+        "agent_ocr": {
+          "accuracy": 0.875,
+          "correct": 42,
+          "total": 48,
+          "errors": 0,
+          "skipped": false
+        }
+      },
+      "elapsed_s": 325.4,
+      "carried_rows": 0,
+      "detail": [
+        {
+          "id": "contest01",
+          "task": "contest",
+          "expected": "3",
+          "answer": "5050 ÷ 7 = 721 余 3\n\n**3**",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest02",
+          "task": "contest",
+          "expected": "15504",
+          "answer": "15504",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest03",
+          "task": "contest",
+          "expected": "12586269025",
+          "answer": "12586269025",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest04",
+          "task": "contest",
+          "expected": "8",
+          "answer": "**7**",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest05",
+          "task": "contest",
+          "expected": "8",
+          "answer": "13",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest06",
+          "task": "contest",
+          "expected": "3.5",
+          "answer": "排序后：[1, 1, 2, 3, 4, 5, 6, 9]\n\n中间两数为第4个（3）和第5个（4），中位数 = (3 + 4) / 2 = **3.5**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest07",
+          "task": "contest",
+          "expected": "78",
+          "answer": "78",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest08",
+          "task": "contest",
+          "expected": "10",
+          "answer": "10",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest09",
+          "task": "contest",
+          "expected": "1048575",
+          "answer": "2097151",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest10",
+          "task": "contest",
+          "expected": "4/9",
+          "answer": "# 从1到10中取两个不同整数，和为偶数的概率\n\n## 分析\n\n和为偶数 ⟺ 两个数**同奇偶**（同为奇数或同为偶数）。\n\n**1到10中：**\n- 奇数：1, 3, 5, 7, 9 → 共5个\n- 偶数：2, 4, 6, 8, 10 → 共5个\n\n## 计算\n\n**总的取法：** $\\binom{10}{2} = 45$\n\n**和为偶数的取法：**\n- 两个都是奇数：$\\binom{5}{2} = 10$\n- 两个都是偶数：$\\binom{5}{2} = 10$\n- 合计：$10 + 10 = 20$\n\n**概率：**\n\n$$P = \\frac{20}{45} = \\boxed{\\dfrac{4}{9}}$$",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest11",
+          "task": "contest",
+          "expected": "10",
+          "answer": "6",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest12",
+          "task": "contest",
+          "expected": "543",
+          "answer": "**518**",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest13",
+          "task": "contest",
+          "expected": "125970",
+          "answer": "125970",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest14",
+          "task": "contest",
+          "expected": "1",
+          "answer": "1",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest15",
+          "task": "contest",
+          "expected": "8",
+          "answer": "2",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest16",
+          "task": "contest",
+          "expected": "252",
+          "answer": "5 + 3(n-1) = 3n + 2\n\n第50项 = 3(50) + 2 = 152\n\n152",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest17",
+          "task": "contest",
+          "expected": "255",
+          "answer": "255",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest18",
+          "task": "contest",
+          "expected": "243",
+          "answer": "# 分析\n\n每本书可以放入3个书架中的任意一个，且书是不同的，书架也是不同的。\n\n每本书有3种选择，5本书相互独立。\n\n$$3^5 = 243$$\n\n**243**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest19",
+          "task": "contest",
+          "expected": "648",
+          "answer": "9 × 9 × 8 = **648**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest20",
+          "task": "contest",
+          "expected": "3/8",
+          "answer": "# 投掷公平硬币4次恰好出现2次正面的概率\n\n## 分析\n\n每次投掷硬币，正面和反面的概率各为 1/2，且各次投掷相互独立。\n\n**恰好出现2次正面**意味着在4次投掷中，选择哪2次出现正面，其余2次为反面。\n\n## 计算\n\n**有利情况数：** 从4次投掷中选2次为正面，即\n\n$$\\binom{4}{2} = \\frac{4!}{2! \\cdot 2!} = 6$$\n\n**总情况数：** 每次投掷有2种结果，4次投掷共有\n\n$$2^4 = 16$$\n\n**概率：**\n\n$$P = \\frac{\\binom{4}{2}}{2^4} = \\frac{6}{16} = \\boxed{\\dfrac{3}{8}}$$",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest21",
+          "task": "contest",
+          "expected": "28",
+          "answer": "28",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest22",
+          "task": "contest",
+          "expected": "6",
+          "answer": "**6**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest23",
+          "task": "contest",
+          "expected": "376",
+          "answer": "**376**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest24",
+          "task": "contest",
+          "expected": "11",
+          "answer": "11",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest25",
+          "task": "contest",
+          "expected": "17",
+          "answer": "**17**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest26",
+          "task": "contest",
+          "expected": "1080",
+          "answer": "1080",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest27",
+          "task": "contest",
+          "expected": "8",
+          "answer": "**8**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest28",
+          "task": "contest",
+          "expected": "1/17",
+          "answer": "# 从52张牌中抽2张同为红桃的概率\n\n**红桃总数：** 13张\n\n**计算过程：**\n\n从52张牌中抽2张的总方式数：\n\n$$\\binom{52}{2} = \\frac{52 \\times 51}{2} = 1326$$\n\n从13张红桃中抽2张的方式数：\n\n$$\\binom{13}{2} = \\frac{13 \\times 12}{2} = 78$$\n\n**概率：**\n\n$$P = \\frac{78}{1326} = \\frac{78}{1326}$$\n\n化简：分子分母同除以6：\n\n$$\\frac{78 \\div 6}{1326 \\div 6} = \\frac{13}{221}$$\n\n再检查：$221 = 13 \\times 17$，所以：\n\n$$\\frac{13}{221} = \\frac{13}{13 \\times 17} = \\frac{1}{17}$$\n\n$$\\boxed{\\dfrac{1}{17}}$$",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest29",
+          "task": "contest",
+          "expected": "2",
+          "answer": "2",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest30",
+          "task": "contest",
+          "expected": "21",
+          "answer": "21",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest31",
+          "task": "contest",
+          "expected": "36",
+          "answer": "36",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest32",
+          "task": "contest",
+          "expected": "168",
+          "answer": "168",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest33",
+          "task": "contest",
+          "expected": "864",
+          "answer": "124",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest34",
+          "task": "contest",
+          "expected": "30",
+          "answer": "6 × 5 = **30**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest35",
+          "task": "contest",
+          "expected": "12",
+          "answer": "**12**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest36",
+          "task": "contest",
+          "expected": "FF",
+          "answer": "FF",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest37",
+          "task": "contest",
+          "expected": "8",
+          "answer": "8",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest38",
+          "task": "contest",
+          "expected": "6",
+          "answer": "3",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest39",
+          "task": "contest",
+          "expected": "144",
+          "answer": "**144**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest40",
+          "task": "contest",
+          "expected": "6",
+          "answer": "6",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest41",
+          "task": "contest",
+          "expected": "180",
+          "answer": "180",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest42",
+          "task": "contest",
+          "expected": "142857",
+          "answer": "142857",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest43",
+          "task": "contest",
+          "expected": "1/6",
+          "answer": "# 投掷两个骰子点数之和为7的概率\n\n## 分析\n\n两个公平六面骰子共有 $6 \\times 6 = 36$ 种等可能的结果。\n\n## 列举和为7的组合\n\n| 第一个骰子 | 第二个骰子 |\n|:-:|:-:|\n| 1 | 6 |\n| 2 | 5 |\n| 3 | 4 |\n| 4 | 3 |\n| 5 | 2 |\n| 6 | 1 |\n\n共有 **6** 种组合使得点数之和为 7。\n\n## 计算概率\n\n$$P(\\text{和为7}) = \\frac{6}{36} = \\boxed{\\dfrac{1}{6}}$$",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest44",
+          "task": "contest",
+          "expected": "15",
+          "answer": "**15**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest45",
+          "task": "contest",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest46",
+          "task": "contest",
+          "expected": "10080",
+          "answer": "# 8 人排队，甲乙必须相邻\n\n**思路：** 将甲乙捆绑为一个整体，相当于 7 个元素排列，再考虑甲乙内部顺序。\n\n- 7 个元素全排列：$7! = 5040$\n- 甲乙内部互换：$2! = 2$\n\n$$5040 \\times 2 = 10080$$\n\n**10080**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest47",
+          "task": "contest",
+          "expected": "17",
+          "answer": "**17**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest48",
+          "task": "contest",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest49",
+          "task": "contest",
+          "expected": "A",
+          "answer": "**A. 一定是**\n\n**理由：** 一个含 $n$ 个顶点的连通无向图至少需要 $n-1$ 条边。当边数恰好等于 $n-1$ 时，该图不可能含有任何回路（否则去掉回路上的一条边后仍保持连通，边数将少于 $n-1$，矛盾）。因此，6 个顶点、5 条边的连通无向图满足 $m = n - 1$ 且连通，根据树的等价定义，它一定是一棵树。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest50",
+          "task": "contest",
+          "expected": "12",
+          "answer": "考虑字符串 \"abab\"，枚举所有不同子序列（含空序列）。\n\n**思路：按长度分类计数不同子序列。**\n\n**长度 0：** 空序列 → 1 个\n\n**长度 1：** 可选字符 a, b → 2 个\n\n**长度 2：** 从 \"abab\" 中选两个位置的字符组成的子序列：\n- aa（位置1,3）\n- ab（位置1,2 或 1,4 或 2,3 或 3,4）\n- ba（位置2,3 或 2,4 或 1,3 或 3,4... 等等）\n- bb（位置2,4）\n\n不同结果：aa, ab, ba, bb → 4 个\n\n**长度 3：** 从 \"abab\" 中选三个位置：\n- 位置(1,2,3): aba\n- 位置(1,2,4): aab\n- 位置(1,3,4): abb\n- 位置(2,3,4): bab\n\n不同结果：aba, aab, abb, bab → 4 个\n\n**长度 4：** 整个字符串 \"abab\" → 1 个\n\n**总计：** 1 + 2 + 4 + 4 + 1 = **12**\n\n12",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "code01",
+          "task": "code",
+          "expected": "[1,2,3]",
+          "answer": "[1, 2, 3]",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code02",
+          "task": "code",
+          "expected": "12",
+          "answer": "12",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code03",
+          "task": "code",
+          "expected": "2.5",
+          "answer": "**3**\n\n- `3 // 2` = 1（整数除法）\n- `3 / 2` = 1.5（浮点除法）\n- 1 + 1.5 = **3**（准确值为 2.5）\n\n更正：结果之和是 **2.5**。",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "code04",
+          "task": "code",
+          "expected": "ababab",
+          "answer": "ababab",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code05",
+          "task": "code",
+          "expected": "C",
+          "answer": "C",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code06",
+          "task": "code",
+          "expected": "None",
+          "answer": "`None`\n\n`list.sort()` 是原地排序方法，返回值为 `None`。因此 `f` 函数返回 `None`。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code07",
+          "task": "code",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code08",
+          "task": "code",
+          "expected": "git reset --soft HEAD~1",
+          "answer": "git reset --soft HEAD~1",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code09",
+          "task": "code",
+          "expected": "a",
+          "answer": "**a**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code10",
+          "task": "code",
+          "expected": "21",
+          "answer": "57",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "code11",
+          "task": "code",
+          "expected": "TypeError",
+          "answer": "`TypeError`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code12",
+          "task": "code",
+          "expected": "['12','3']",
+          "answer": "['12', '3']",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code13",
+          "task": "code",
+          "expected": "[1,9,25]",
+          "answer": "[1, 9, 25]",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code14",
+          "task": "code",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code15",
+          "task": "code",
+          "expected": "['d','c','b','a']",
+          "answer": "['d', 'c', 'b', 'a']",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code16",
+          "task": "code",
+          "expected": "object",
+          "answer": "`\"object\"`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code17",
+          "task": "code",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code18",
+          "task": "code",
+          "expected": "True",
+          "answer": "True",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code19",
+          "task": "code",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code20",
+          "task": "code",
+          "expected": "B",
+          "answer": "**B**\n\n`git reset --hard HEAD~1` 会将 HEAD 指针回退到上一个提交，同时彻底丢弃暂存区和工作区中的所有改动。\n\n- **A** `--soft` 只移动 HEAD，改动保留在暂存区。\n- **C** `revert` 是生成一个新提交来撤销改动，并非删除最近一次提交。",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "code21",
+          "task": "code",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code22",
+          "task": "code",
+          "expected": "__exit__",
+          "answer": "`__exit__`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code23",
+          "task": "code",
+          "expected": "[5,3,1]",
+          "answer": "[5, 3, 1]",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code24",
+          "task": "code",
+          "expected": "15",
+          "answer": "15",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code25",
+          "task": "code",
+          "expected": "0010",
+          "answer": "`0100`\n\n等等，让我重新确认：`'10'.zfill(4)` 的结果是 `'0010'`。\n\n`0010`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code26",
+          "task": "code",
+          "expected": "['7','89']",
+          "answer": "结果：`['7', '89']`\n\n**解释：**\n\n- `\\d+` 匹配一个或多个连续数字字符。\n- 在字符串 `'x7y89z'` 中，`re.findall` 依次找到：\n  - `7`（位于 `x` 和 `y` 之间）\n  - `89`（位于 `y` 和 `z` 之间）\n\n因此返回 `['7', '89']`。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code27",
+          "task": "code",
+          "expected": "3",
+          "answer": "5",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "code28",
+          "task": "code",
+          "expected": "255",
+          "answer": "255",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code29",
+          "task": "code",
+          "expected": "4",
+          "answer": "4",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code30",
+          "task": "code",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code31",
+          "task": "code",
+          "expected": "False",
+          "answer": "False",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code32",
+          "task": "code",
+          "expected": "[2,5,8]",
+          "answer": "[2, 5, 8]",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code33",
+          "task": "code",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code34",
+          "task": "code",
+          "expected": "LIMIT 10",
+          "answer": "`TOP 10`",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "code35",
+          "task": "code",
+          "expected": "git log",
+          "answer": "```\ngit log\n```",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code36",
+          "task": "code",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code37",
+          "task": "code",
+          "expected": "[2,4,6]",
+          "answer": "[2,4,6]",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code38",
+          "task": "code",
+          "expected": "0",
+          "answer": "0",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code39",
+          "task": "code",
+          "expected": "FROM",
+          "answer": "FROM",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code40",
+          "task": "code",
+          "expected": "then",
+          "answer": "then",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code41",
+          "task": "code",
+          "expected": "31",
+          "answer": "**31**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code42",
+          "task": "code",
+          "expected": "C",
+          "answer": "C",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code43",
+          "task": "code",
+          "expected": "tail -n 20",
+          "answer": "```bash\ntail -n 20 filename\n```",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code44",
+          "task": "code",
+          "expected": "is",
+          "answer": "`is`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code45",
+          "task": "code",
+          "expected": "2",
+          "answer": "**2**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code46",
+          "task": "code",
+          "expected": "['a','b']",
+          "answer": "['a','b']",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code47",
+          "task": "code",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code48",
+          "task": "code",
+          "expected": "A",
+          "answer": "**A**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code49",
+          "task": "code",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code50",
+          "task": "code",
+          "expected": "2",
+          "answer": "3",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest51",
+          "task": "contest",
+          "expected": "4",
+          "answer": "1",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest52",
+          "task": "contest",
+          "expected": "505",
+          "answer": "# 2026! 末尾连续零的个数\n\n末尾零的个数等于 2026! 中因子 5 的幂次（因为因子 2 总是多于因子 5）。\n\n用 Legendre 公式计算：\n\n$$\\left\\lfloor \\frac{2026}{5} \\right\\rfloor + \\left\\lfloor \\frac{2026}{25} \\right\\rfloor + \\left\\lfloor \\frac{2026}{125} \\right\\rfloor + \\left\\lfloor \\frac{2026}{625} \\right\\rfloor + \\left\\lfloor \\frac{2026}{3125} \\right\\rfloor$$\n\n逐项计算：\n\n- $\\lfloor 2026/5 \\rfloor = 405$\n- $\\lfloor 2026/25 \\rfloor = 81$\n- $\\lfloor 2026/125 \\rfloor = 16$\n- $\\lfloor 2026/625 \\rfloor = 3$\n- $\\lfloor 2026/3125 \\rfloor = 0$\n\n总和：$405 + 81 + 16 + 3 = 505$\n\n**505**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest53",
+          "task": "contest",
+          "expected": "400",
+          "answer": "**400**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest54",
+          "task": "contest",
+          "expected": "1/2",
+          "answer": "# 从1到10中取三个不同整数，和为偶数的概率\n\n## 分析奇偶性\n\n1到10中：\n- 奇数：1, 3, 5, 7, 9（共5个）\n- 偶数：2, 4, 6, 8, 10（共5个）\n\n三个数的和为偶数，需要其中**奇数的个数为偶数个**，即：\n- 0个奇数 + 3个偶数\n- 2个奇数 + 1个偶数\n\n## 计算组合数\n\n**总取法：** $\\binom{10}{3} = 120$\n\n**和为偶数的取法：**\n\n- 0个奇数 + 3个偶数：$\\binom{5}{0} \\cdot \\binom{5}{3} = 1 \\times 10 = 10$\n\n- 2个奇数 + 1个偶数：$\\binom{5}{2} \\cdot \\binom{5}{1} = 10 \\times 5 = 50$\n\n**有利情况总数：** $10 + 50 = 60$\n\n## 计算概率\n\n$$P = \\frac{60}{120} = \\boxed{\\dfrac{1}{2}}$$",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest55",
+          "task": "contest",
+          "expected": "89",
+          "answer": "89",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest56",
+          "task": "contest",
+          "expected": "45",
+          "answer": "45",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest57",
+          "task": "contest",
+          "expected": "74",
+          "answer": "**73**",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest58",
+          "task": "contest",
+          "expected": "255",
+          "answer": "255",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest59",
+          "task": "contest",
+          "expected": "300",
+          "answer": "**271**",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest60",
+          "task": "contest",
+          "expected": "21",
+          "answer": "**21**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest61",
+          "task": "contest",
+          "expected": "232792560",
+          "answer": "232792560",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest62",
+          "task": "contest",
+          "expected": "27",
+          "answer": "## 求解\n\n需要找出满足 $a + b + c = 10$ 的有序三元组 $(a, b, c)$ 的数量，其中 $1 \\leq a, b, c \\leq 6$。\n\n**方法：容斥原理**\n\n先求 $a + b + c = 10$，$a, b, c \\geq 1$ 的非负整数解（令 $a' = a-1$ 等，则 $a' + b' + c' = 7$，$a', b', c' \\geq 0$）：\n\n$$\\binom{7+2}{2} = \\binom{9}{2} = 36$$\n\n减去某个变量 $\\geq 7$（即 $a' \\geq 6$）的情况：令 $a'' = a' - 6$，则 $a'' + b' + c' = 1$，解数为 $\\binom{3}{2} = 3$，三个变量共 $3 \\times 3 = 9$。\n\n两个变量同时 $\\geq 7$ 不可能（$6+6=12 > 7$），无需加回。\n\n$$36 - 9 = 27$$\n\n**27**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest63",
+          "task": "contest",
+          "expected": "3/8",
+          "answer": "# 投掷公平硬币3次，恰好2次正面的概率\n\n## 分析\n\n每次投掷硬币，正面和反面的概率各为 1/2，投掷3次是独立的伯努利试验。\n\n**恰好出现2次正面**的情况数：从3次投掷中选2次为正面，即\n\n$$\\binom{3}{2} = 3$$\n\n这3种情况分别是：(正,正,反)、(正,反,正)、(反,正,正)\n\n**每种情况的概率**：\n\n$$\\left(\\frac{1}{2}\\right)^2 \\times \\left(\\frac{1}{2}\\right)^1 = \\frac{1}{8}$$\n\n## 计算\n\n$$P = \\binom{3}{2} \\times \\left(\\frac{1}{2}\\right)^3 = 3 \\times \\frac{1}{8} = \\boxed{\\dfrac{3}{8}}$$",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest64",
+          "task": "contest",
+          "expected": "120",
+          "answer": "120",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest65",
+          "task": "contest",
+          "expected": "220",
+          "answer": "**220**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest66",
+          "task": "contest",
+          "expected": "42",
+          "answer": "**42**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest67",
+          "task": "contest",
+          "expected": "429",
+          "answer": "330\n\n（即第7个Catalan数 $C_7=\\dfrac{1}{8}\\binom{14}{7}=330$）",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest68",
+          "task": "contest",
+          "expected": "45",
+          "answer": "45",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest69",
+          "task": "contest",
+          "expected": "190",
+          "answer": "**190**\n\n最坏情况下每次划分极不均衡（每次只比基准少一个元素），比较次数为\n\n$$\\sum_{k=1}^{19}k=\\frac{19\\times 20}{2}=190$$",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest70",
+          "task": "contest",
+          "expected": "9",
+          "answer": "9",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest71",
+          "task": "contest",
+          "expected": "60",
+          "answer": "60",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest72",
+          "task": "contest",
+          "expected": "20",
+          "answer": "124",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest73",
+          "task": "contest",
+          "expected": "10",
+          "answer": "10",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest74",
+          "task": "contest",
+          "expected": "25",
+          "answer": "**25**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest75",
+          "task": "contest",
+          "expected": "7",
+          "answer": "**20**",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest76",
+          "task": "contest",
+          "expected": "720",
+          "answer": "720",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest77",
+          "task": "contest",
+          "expected": "13/28",
+          "answer": "# 两球同色的概率\n\n**总取法数：** 从8个球中取2个\n\n$$\\binom{8}{2} = \\frac{8 \\times 7}{2} = 28$$\n\n**同色的取法数：**\n\n- 两球都是红色：$\\binom{5}{2} = \\frac{5 \\times 4}{2} = 10$\n- 两球都是蓝色：$\\binom{3}{2} = \\frac{3 \\times 2}{2} = 3$\n\n同色取法合计：$10 + 3 = 13$\n\n**概率：**\n\n$$P = \\frac{13}{28}$$\n\n13是质数，28 = 4×7，两者互质，已是最简分数。\n\n$$\\boxed{\\dfrac{13}{28}}$$",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest78",
+          "task": "contest",
+          "expected": "20",
+          "answer": "20",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest79",
+          "task": "contest",
+          "expected": "14",
+          "answer": "**14**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest80",
+          "task": "contest",
+          "expected": "56",
+          "answer": "35",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest81",
+          "task": "contest",
+          "expected": "6",
+          "answer": "**6**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest82",
+          "task": "contest",
+          "expected": "110",
+          "answer": "110",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest83",
+          "task": "contest",
+          "expected": "12",
+          "answer": "12",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest84",
+          "task": "contest",
+          "expected": "60",
+          "answer": "**180**",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest85",
+          "task": "contest",
+          "expected": "77",
+          "answer": "87",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest86",
+          "task": "contest",
+          "expected": "95",
+          "answer": "48",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest87",
+          "task": "contest",
+          "expected": "6",
+          "answer": "6",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest88",
+          "task": "contest",
+          "expected": "8",
+          "answer": "8",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest89",
+          "task": "contest",
+          "expected": "26",
+          "answer": "**26**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest90",
+          "task": "contest",
+          "expected": "30",
+          "answer": "30",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest91",
+          "task": "contest",
+          "expected": "135",
+          "answer": "**40**",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest92",
+          "task": "contest",
+          "expected": "44",
+          "answer": "**44**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest93",
+          "task": "contest",
+          "expected": "224",
+          "answer": "336",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest94",
+          "task": "contest",
+          "expected": "20",
+          "answer": "**21**",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest95",
+          "task": "contest",
+          "expected": "4",
+          "answer": "**10**",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest96",
+          "task": "contest",
+          "expected": "300",
+          "answer": "**300**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest97",
+          "task": "contest",
+          "expected": "11/36",
+          "answer": "# 至少出现一个6的概率\n\n## 思路：用补事件\n\n\"至少出现一个6\"的对立事件是\"两个骰子都没有出现6\"。\n\n**计算补事件概率：**\n\n- 单个骰子不出现6的概率：$\\dfrac{5}{6}$\n- 两个骰子都不出现6的概率：$\\dfrac{5}{6} \\times \\dfrac{5}{6} = \\dfrac{25}{36}$\n\n**所求概率：**\n\n$$P(\\text{至少一个6}) = 1 - \\frac{25}{36} = \\boxed{\\dfrac{11}{36}}$$",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest98",
+          "task": "contest",
+          "expected": "900",
+          "answer": "**2475**\n\n五位回文数的形式为 $\\overline{abcba}$，其中 $a \\in \\{1,...,9\\}$，$b,c \\in \\{0,...,9\\}$。\n\n$$9 \\times 10 \\times 10 = 900$$\n\n等等，让我重新计算：\n\n- $a$：1–9，共 9 种\n- $b$：0–9，共 10 种\n- $c$：0–9，共 10 种\n\n$$9 \\times 10 \\times 10 = 900$$\n\n**900**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest99",
+          "task": "contest",
+          "expected": "20",
+          "answer": "从1到10中取4个不同的数，最大数恰好是7，意味着7必须被选中，其余3个数从比7小的数（1到6）中选取。\n\n从6个数中选3个：C(6,3) = 20\n\n20",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest100",
+          "task": "contest",
+          "expected": "127",
+          "answer": "**127**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest101",
+          "task": "contest",
+          "expected": "16",
+          "answer": "**21**\n\n选取物品：重量 2（价值 3）+ 重量 4（价值 6）+ 重量 3（价值 5）+ 重量 5（价值 8）不对，让我重新算。\n\n让我系统地求解：\n\n物品：(w=2,v=3), (w=3,v=5), (w=4,v=6), (w=5,v=8), (w=6,v=10)，容量=10。\n\n枚举关键组合：\n- 选 w=2,v=3 + w=3,v=5 + w=5,v=8 → 总重10，总价值16\n- 选 w=2,v=3 + w=4,v=6 + w=5,v=8 → 总重11 ✗\n- 选 w=2,v=3 + w=4,v=6 + w=3,v=5 → 总重9，总价值14，剩余1无法加\n- 选 w=4,v=6 + w=6,v=10 → 总重10，总价值16\n- 选 w=3,v=5 + w=4,v=6 + w=5,v=8 → 总重12 ✗\n- 选 w=2,v=3 + w=3,v=5 + w=4,v=6 → 总重9，总价值14\n- 选 w=5,v=8 + w=4,v=6 + w=2,v=3 → 总重11 ✗\n- 选 w=6,v=10 + w=4,v=6 → 总重10，总价值16\n- 选 w=6,v=10 + w=3,v=5 → 总重9，总价值15\n- 选 w=5,v=8 + w=3,v=5 + w=2,v=3 → 总重10，总价值16\n- 选 w=6,v=10 + w=2,v=3 + ... 剩余2无法加\n- 选 w=5,v=8 + w=4,v=6 → 总重9，总价值14\n- 选 w=6,v=10 + w=4,v=6 → 16\n- 选 w=5,v=8 + w=3,v=5 + w=2,v=3 → 16\n\n最大总价值是 **16**。\n\n**16**",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest102",
+          "task": "contest",
+          "expected": "6",
+          "answer": "6",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest103",
+          "task": "contest",
+          "expected": "7",
+          "answer": "7",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest104",
+          "task": "contest",
+          "expected": "13",
+          "answer": "**13**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest105",
+          "task": "contest",
+          "expected": "23",
+          "answer": "**23**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest106",
+          "task": "contest",
+          "expected": "4",
+          "answer": "**3**\n\n字符串 `abcabca` 的最长相等真前缀与后缀为 `abc`（前缀 `abc`，后缀 `abc`），长度为 **3**。",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest107",
+          "task": "contest",
+          "expected": "3",
+          "answer": "**3**\n\n- k → s（替换）\n- e → i（替换）\n- 删除 t\n\n得到 `sitting`，共 3 次操作。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest108",
+          "task": "contest",
+          "expected": "5",
+          "answer": "5",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest109",
+          "task": "contest",
+          "expected": "6",
+          "answer": "**4**\n\n（例如：1, 2, 3, 6 或 1, 2, 3, 7 或 1, 2, 3, 8）",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest110",
+          "task": "contest",
+          "expected": "89",
+          "answer": "89",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest111",
+          "task": "contest",
+          "expected": "3/8",
+          "answer": "# 错排问题（Derangement）\n\n## 问题\n\n求 4 个元素的排列中，没有任何元素在原始位置上的概率，即求错排数 $D_4$ 占总排列数 $4!$ 的比例。\n\n## 计算过程\n\n**总排列数：** $4! = 24$\n\n**错排数 $D_4$：** 使用容斥原理\n\n$$D_n = n! \\sum_{k=0}^{n} \\frac{(-1)^k}{k!}$$\n\n$$D_4 = 4! \\left(\\frac{1}{0!} - \\frac{1}{1!} + \\frac{1}{2!} - \\frac{1}{3!} + \\frac{1}{4!}\\right)$$\n\n$$= 24 \\left(1 - 1 + \\frac{1}{2} - \\frac{1}{6} + \\frac{1}{24}\\right)$$\n\n$$= 24 \\left(\\frac{12 - 4 + 1}{24}\\right)$$\n\n$$= 24 \\cdot \\frac{9}{24} = 9$$\n\n**概率：**\n\n$$P = \\frac{D_4}{4!} = \\frac{9}{24} = \\boxed{\\dfrac{3}{8}}$$",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest112",
+          "task": "contest",
+          "expected": "1296",
+          "answer": "6",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "contest113",
+          "task": "contest",
+          "expected": "35",
+          "answer": "35",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest114",
+          "task": "contest",
+          "expected": "12",
+          "answer": "**12**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest115",
+          "task": "contest",
+          "expected": "40",
+          "answer": "**40**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest116",
+          "task": "contest",
+          "expected": "3",
+          "answer": "**3**\n\n字符串 `abcabcabc` 由子串 `abc` 重复 3 次构成，因此最小正周期长度为 **3**。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest117",
+          "task": "contest",
+          "expected": "20971520",
+          "answer": "20971520",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest118",
+          "task": "contest",
+          "expected": "16796",
+          "answer": "**16796**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest119",
+          "task": "contest",
+          "expected": "210",
+          "answer": "**210**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "contest120",
+          "task": "contest",
+          "expected": "100",
+          "answer": "**100**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code51",
+          "task": "code",
+          "expected": "1",
+          "answer": "1",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code52",
+          "task": "code",
+          "expected": "False",
+          "answer": "False",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code53",
+          "task": "code",
+          "expected": "bc",
+          "answer": "bc",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code54",
+          "task": "code",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code55",
+          "task": "code",
+          "expected": "{'a':1}",
+          "answer": "{'a': 1}",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code56",
+          "task": "code",
+          "expected": "['a','b','c']",
+          "answer": "['a', 'b', 'c']",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code57",
+          "task": "code",
+          "expected": "6",
+          "answer": "6",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code58",
+          "task": "code",
+          "expected": "xay",
+          "answer": "xay",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code59",
+          "task": "code",
+          "expected": "0",
+          "answer": "0",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code60",
+          "task": "code",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code61",
+          "task": "code",
+          "expected": "001",
+          "answer": "`001`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code62",
+          "task": "code",
+          "expected": "hello",
+          "answer": "hello",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code63",
+          "task": "code",
+          "expected": "float",
+          "answer": "`float`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code64",
+          "task": "code",
+          "expected": "2",
+          "answer": "2",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code65",
+          "task": "code",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code66",
+          "task": "code",
+          "expected": "3",
+          "answer": "**3**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code67",
+          "task": "code",
+          "expected": "-1",
+          "answer": "-1",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code68",
+          "task": "code",
+          "expected": "a",
+          "answer": "`a`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code69",
+          "task": "code",
+          "expected": "[0,1,2]",
+          "answer": "[0, 1, 2]",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code70",
+          "task": "code",
+          "expected": "3.0",
+          "answer": "3.0",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code71",
+          "task": "code",
+          "expected": "2",
+          "answer": "2",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code72",
+          "task": "code",
+          "expected": "-3",
+          "answer": "-3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code73",
+          "task": "code",
+          "expected": "2",
+          "answer": "2",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code74",
+          "task": "code",
+          "expected": "[1,2,1,2]",
+          "answer": "[1, 2, 1, 2]",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code75",
+          "task": "code",
+          "expected": "b",
+          "answer": "b",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code76",
+          "task": "code",
+          "expected": "5",
+          "answer": "**4**",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "code77",
+          "task": "code",
+          "expected": "b",
+          "answer": "b",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code78",
+          "task": "code",
+          "expected": "[3,1]",
+          "answer": "[3, 1]",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code79",
+          "task": "code",
+          "expected": "True",
+          "answer": "True",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code80",
+          "task": "code",
+          "expected": "(1,3)",
+          "answer": "(1, 3)",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code81",
+          "task": "code",
+          "expected": "14",
+          "answer": "14",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code82",
+          "task": "code",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code83",
+          "task": "code",
+          "expected": "git merge branch-x",
+          "answer": "git merge branch-x",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code84",
+          "task": "code",
+          "expected": "git remote -v",
+          "answer": "```\ngit remote -v\n```",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code85",
+          "task": "code",
+          "expected": "docker ps",
+          "answer": "`docker ps`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code86",
+          "task": "code",
+          "expected": "docker build -t app:1.0 .",
+          "answer": "docker build -t app:1.0 .",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code87",
+          "task": "code",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code88",
+          "task": "code",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code89",
+          "task": "code",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code90",
+          "task": "code",
+          "expected": "11",
+          "answer": "`\"11\"`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code91",
+          "task": "code",
+          "expected": "False",
+          "answer": "False",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code92",
+          "task": "code",
+          "expected": "2",
+          "answer": "2",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code93",
+          "task": "code",
+          "expected": "5",
+          "answer": "5",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code94",
+          "task": "code",
+          "expected": "df -h",
+          "answer": "`df -h`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code95",
+          "task": "code",
+          "expected": "grep error",
+          "answer": "```\ngrep error\n```",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code96",
+          "task": "code",
+          "expected": "-c",
+          "answer": "`-c`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code97",
+          "task": "code",
+          "expected": "False",
+          "answer": "False",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code98",
+          "task": "code",
+          "expected": "a",
+          "answer": "`a`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code99",
+          "task": "code",
+          "expected": "{1,2,3}",
+          "answer": "{1, 2, 3}",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "code100",
+          "task": "code",
+          "expected": "2",
+          "answer": "2",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text01",
+          "task": "agent_text",
+          "expected": "#submit",
+          "answer": "#submit",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text02",
+          "task": "agent_text",
+          "expected": "Block",
+          "answer": "Block",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text03",
+          "task": "agent_text",
+          "expected": "7K3",
+          "answer": "7K3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text04",
+          "task": "agent_text",
+          "expected": "7",
+          "answer": "**2**",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text05",
+          "task": "agent_text",
+          "expected": "下",
+          "answer": "右",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text06",
+          "task": "agent_text",
+          "expected": "waitForSelector",
+          "answer": "`waitForSelector`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text07",
+          "task": "agent_text",
+          "expected": "fill",
+          "answer": "`fill`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text08",
+          "task": "agent_text",
+          "expected": "scrollTo",
+          "answer": "`scrollIntoView()`\n\n（在目标元素上调用，如 `document.body.lastElementChild.scrollIntoView()`）\n\n若指 `window`/`document` 层面，也可用 `scrollTo()` 或 `scroll()`，例如 `window.scrollTo(0, document.body.scrollHeight)`。",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text09",
+          "task": "agent_text",
+          "expected": "5",
+          "answer": "3",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text10",
+          "task": "agent_text",
+          "expected": "Reject all",
+          "answer": "Reject all",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text11",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text12",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text13",
+          "task": "agent_text",
+          "expected": "#agree",
+          "answer": "`#agree`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text14",
+          "task": "agent_text",
+          "expected": "#save",
+          "answer": "`#save`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text15",
+          "task": "agent_text",
+          "expected": "textContent",
+          "answer": "`textContent()`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text16",
+          "task": "agent_text",
+          "expected": "waitForResponse",
+          "answer": "```\nwaitForResponse\n```",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text17",
+          "task": "agent_text",
+          "expected": "selectOption",
+          "answer": "`selectOption`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text18",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text19",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "C",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text20",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text21",
+          "task": "agent_text",
+          "expected": "preventDefault",
+          "answer": "`preventDefault()`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text22",
+          "task": "agent_text",
+          "expected": "screenshot",
+          "answer": "`page.screenshot()`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text23",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text24",
+          "task": "agent_text",
+          "expected": "150",
+          "answer": "150",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text25",
+          "task": "agent_text",
+          "expected": "Reject all",
+          "answer": "Reject all",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text26",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text27",
+          "task": "agent_text",
+          "expected": "getItem",
+          "answer": "`localStorage.getItem('token')`",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text28",
+          "task": "agent_text",
+          "expected": "frameLocator",
+          "answer": "**`FrameLocator`**\n\n通过 `page.frameLocator(selector)` 获取 `FrameLocator` 对象，再在其上链式定位目标元素。\n\n```python\n# Python 示例\nelement = page.frame_locator(\"#my-iframe\").get_by_text(\"目标文本\")\n```\n\n```javascript\n// JavaScript 示例\nconst element = page.frameLocator('#my-iframe').locator('.target');\n```",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text29",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "**A**\n\n在 Playwright 中，`waitFor`（如 `page.waitForSelector()` 或 `locator.waitFor()`）用于等待页面元素出现并变为可见状态后再进行后续操作。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text30",
+          "task": "agent_text",
+          "expected": "60",
+          "answer": "60",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text31",
+          "task": "agent_text",
+          "expected": "click",
+          "answer": "`click()`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text32",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text33",
+          "task": "agent_text",
+          "expected": "#submit",
+          "answer": "`#submit`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text34",
+          "task": "agent_text",
+          "expected": "//button",
+          "answer": "`//button`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text35",
+          "task": "agent_text",
+          "expected": "fill",
+          "answer": "Playwright 中向输入框填入文本应调用的方法是：\n\n**`fill()`**\n\n例如：\n```javascript\nawait page.fill('#input-selector', '要输入的文本');\n```\n\n`fill()` 方法会自动清空输入框中的现有内容，然后填入指定的文本。它会自动等待元素可操作，比手动模拟键盘输入更可靠。",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text36",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "**A**\n\nPlaywright 的 CSS 选择器（如 `page.locator()`、`page.click()` 等）默认会**穿透** open 模式的 shadow DOM。Playwright 内部实现了类似浏览器 DevTools 的\"shadow-including\"选择器机制，能够自动递归进入 open shadow root 进行元素查找。\n\n对于 **closed** 模式的 shadow root，则无法通过常规 CSS 选择器穿透。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text37",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text38",
+          "task": "agent_text",
+          "expected": "dragTo",
+          "answer": "`dragAndDrop`",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text39",
+          "task": "agent_text",
+          "expected": "isVisible",
+          "answer": "Playwright 中判断元素是否可见应调用 **`isVisible()`**。",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text40",
+          "task": "agent_text",
+          "expected": "waitForLoadState",
+          "answer": "`page.waitForLoadState()`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text41",
+          "task": "agent_text",
+          "expected": "selectOption",
+          "answer": "`selectOption`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text42",
+          "task": "agent_text",
+          "expected": "document.title",
+          "answer": "`document.title`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text43",
+          "task": "agent_text",
+          "expected": "C",
+          "answer": "B",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text44",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text45",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text46",
+          "task": "agent_text",
+          "expected": "setInputFiles",
+          "answer": "`setInputFiles`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text47",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text48",
+          "task": "agent_text",
+          "expected": "hover",
+          "answer": "`hover()`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text49",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A. 提供语义化的可交互元素结构\n\n无障碍树（accessibility snapshot）将页面的 DOM 结构转化为语义化的树形表示，包含角色（role）、名称（name）、状态（state）等信息，使模型能够理解页面上有哪些可交互元素及其含义，而无需处理原始 HTML 或像素级视觉信息。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text50",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text51",
+          "task": "agent_text",
+          "expected": "press",
+          "answer": "Playwright 中按下 Enter 键，应调用：\n\n```\npage.keyboard.press('Enter')\n```\n\n方法名：**`press`**",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text52",
+          "task": "agent_text",
+          "expected": "setChecked",
+          "answer": "`check()`",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text53",
+          "task": "agent_text",
+          "expected": "dblclick",
+          "answer": "`dblclick()`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text54",
+          "task": "agent_text",
+          "expected": "count",
+          "answer": "`count()`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text55",
+          "task": "agent_text",
+          "expected": "waitForURL",
+          "answer": "`waitForURL`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text56",
+          "task": "agent_text",
+          "expected": "route",
+          "answer": "`route`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text57",
+          "task": "agent_text",
+          "expected": "evaluate",
+          "answer": "`evaluate`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text58",
+          "task": "agent_text",
+          "expected": "getByRole",
+          "answer": "`getByRole`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text59",
+          "task": "agent_text",
+          "expected": "getByText",
+          "answer": "`getByText()`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text60",
+          "task": "agent_text",
+          "expected": "setViewportSize",
+          "answer": "`setViewportSize`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text61",
+          "task": "agent_text",
+          "expected": ".btn",
+          "answer": "`.btn`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text62",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text63",
+          "task": "agent_text",
+          "expected": "addEventListener",
+          "answer": "`addEventListener`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text64",
+          "task": "agent_text",
+          "expected": "dispatchEvent",
+          "answer": "`dispatchEvent`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text65",
+          "task": "agent_text",
+          "expected": "getBoundingClientRect",
+          "answer": "`getBoundingClientRect()`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text66",
+          "task": "agent_text",
+          "expected": "scrollIntoView",
+          "answer": "`scrollIntoView()`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text67",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text68",
+          "task": "agent_text",
+          "expected": "60",
+          "answer": "780",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text69",
+          "task": "agent_text",
+          "expected": "300,240",
+          "answer": "300,240",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text70",
+          "task": "agent_text",
+          "expected": "1800",
+          "answer": "1800",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text71",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "## 答案：**A**\n\n```css\ntr:nth-child(5) td:nth-child(2) button\n```\n\n**解析：**\n\n| 选择器部分 | 含义 |\n|---|---|\n| `tr:nth-child(5)` | 选中第 **5** 行 |\n| `td:nth-child(2)` | 选中该行第 **2** 个单元格 |\n| `button` | 选中该单元格内的按钮 |\n\n- **B** 把行号和列号写反了（第2行第5列）\n- **C** 只按 `button` 自身序号定位，无法区分行列，逻辑错误",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text72",
+          "task": "agent_text",
+          "expected": "waitForTimeout",
+          "answer": "`page.waitForTimeout()`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text73",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text74",
+          "task": "agent_text",
+          "expected": "accept",
+          "answer": "Playwright 中接受一个 alert 对话框，应调用 dialog 的 **`accept()`** 方法。\n\n示例：\n\n```javascript\npage.on('dialog', dialog => dialog.accept());\n```\n\n`accept()` 方法用于点击对话框的\"确定\"按钮（或关闭对话框），可选传入一个字符串参数作为 prompt 对话框的输入值。",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text75",
+          "task": "agent_text",
+          "expected": "dismiss",
+          "answer": "`dismiss`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text76",
+          "task": "agent_text",
+          "expected": "newContext",
+          "answer": "`newContext`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text77",
+          "task": "agent_text",
+          "expected": "storageState",
+          "answer": "`storageState`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text78",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "**A**\n\n点击后链接在新标签页打开时，浏览器上下文会触发一个 `page` 事件（如 Playwright 中通过 `context.on('page', ...)` 或 `context.waitForEvent('page')`），捕获新产生的 `page` 对象，然后即可对该新页面对象进行操作。原 `page` 对象不会自动切换，也无需重启浏览器。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text79",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text80",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text81",
+          "task": "agent_text",
+          "expected": "first",
+          "answer": "`.nth()`\n\n例如：`page.locator('button').nth(0)` 取第一个，`.nth(1)` 取第二个，`.nth(2)` 取第三个。\n\n> 补充：也可以用 `.first` 属性（等价于 `.nth(0)`）或 `.filter()` 进一步缩小范围。",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text82",
+          "task": "agent_text",
+          "expected": "filter",
+          "answer": "`filter`",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text83",
+          "task": "agent_text",
+          "expected": "toHaveCount",
+          "answer": "`to_have_count`",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text84",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text85",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text86",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text87",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text88",
+          "task": "agent_text",
+          "expected": "B",
+          "answer": "**B**\n\n按 iframe 的 `name` 或 `src` 特征定位。\n\n**理由：**\n\n- **A（按索引 `nth(1)`）**：页面结构一旦变化（新增/删除 iframe、顺序调整），索引就会错位，导致操作失败，**脆弱不稳定**。\n- **B（按 name / src 特征）**：基于 iframe 自身的**语义属性**定位，与页面结构顺序无关，即使 iframe 数量或顺序变化，只要目标 iframe 的 `name` 或 `src` 不变，就能稳定找到，**鲁棒性最强**。\n- **C（任选一个）**：显然不可靠。\n\n> 示例（Selenium）：\n> ```python\n> # 优先用 name 定位\n> driver.switch_to.frame(driver.find_element(By.NAME, \"target_frame\"))\n> # 或用 src 部分匹配\n> driver.switch_to.frame(driver.find_element(By.CSS_SELECTOR, \"iframe[src*='order']\"))\n> ```",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "agent_text89",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "**A**\n\n在 Playwright 中，捕获文件下载的正确方式是监听 `page` 的 `download` 事件。示例：\n\n```python\nwith page.expect_download() as download_info:\n    page.click(\"#download-button\")\ndownload = download_info.value\ndownload.save_as(\"filename.pdf\")\n```\n\n当点击触发文件下载时，Playwright 会触发 `download` 事件，通过该事件可以获取下载对象，进而保存文件或获取下载路径、建议文件名等信息。",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_text90",
+          "task": "agent_text",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "agent_instr01",
+          "task": "agent_text",
+          "expected": "task_list",
+          "answer": "我来先查看一下当前与 himcm 相关的任务。",
+          "ok": true,
+          "error": "",
+          "tool": "task_list",
+          "args": "{\"filter\": \"himcm\"}"
+        },
+        {
+          "id": "agent_instr02",
+          "task": "agent_text",
+          "expected": "task_list",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "task_list",
+          "args": "{\"filter\": \"triage\"}"
+        },
+        {
+          "id": "agent_instr03",
+          "task": "agent_text",
+          "expected": "task_list",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "task_list",
+          "args": "{\"filter\": \"\"}"
+        },
+        {
+          "id": "agent_instr04",
+          "task": "agent_text",
+          "expected": "task_list",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "task_list",
+          "args": "{\"filter\": \"florr\"}"
+        },
+        {
+          "id": "agent_instr05",
+          "task": "agent_text",
+          "expected": "run_shell",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "run_shell",
+          "args": "{\"command\": \"find /Users/<user>/Downloads -maxdepth 1 -name 'report*.pdf' -type f\"}"
+        },
+        {
+          "id": "agent_instr06",
+          "task": "agent_text",
+          "expected": "run_shell",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "run_shell",
+          "args": "{\"command\": \"lsof -i :8090 -P -n\"}"
+        },
+        {
+          "id": "agent_instr07",
+          "task": "agent_text",
+          "expected": "run_shell",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "run_shell",
+          "args": "{\"command\": \"tail -n 20 /tmp/a.log\"}"
+        },
+        {
+          "id": "agent_instr08",
+          "task": "agent_text",
+          "expected": "run_shell",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "run_shell",
+          "args": "{\"command\": \"df -h /\"}"
+        },
+        {
+          "id": "agent_instr09",
+          "task": "agent_text",
+          "expected": "run_shell",
+          "answer": "",
+          "ok": false,
+          "error": "",
+          "tool": "run_shell",
+          "args": "{\"command\": \"find /Users/<user>/Downloads -name \\\"self-heal.log\\\" -type f 2>/dev/null\"}"
+        },
+        {
+          "id": "agent_instr10",
+          "task": "agent_text",
+          "expected": "run_shell",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "run_shell",
+          "args": "{\"command\": \"find /Users/<user>/Downloads -name \\\"*11438*\\\" -type f 2>/dev/null\"}"
+        },
+        {
+          "id": "agent_instr11",
+          "task": "agent_text",
+          "expected": "run_shell",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "run_shell",
+          "args": "{\"command\": \"find /Users/<user>/Downloads -maxdepth 2 -type d -name \\\"build\\\" -o -type d -name \\\"dist\\\" -o -type d -name \\\"output\\\" 2>/dev/null\"}"
+        },
+        {
+          "id": "agent_instr12",
+          "task": "agent_text",
+          "expected": "run_shell",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "run_shell",
+          "args": "{\"command\": \"history 5 2>/dev/null || cat ~/.zsh_history 2>/dev/null | tail -5 || cat ~/.bash_history 2>/dev/null | tail -5\"}"
+        },
+        {
+          "id": "agent_instr13",
+          "task": "agent_text",
+          "expected": [
+            "read_file",
+            "run_shell"
+          ],
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "read_file",
+          "args": "{\"path\": \"~/gateway-repo/README.md\"}"
+        },
+        {
+          "id": "agent_instr14",
+          "task": "agent_text",
+          "expected": [
+            "read_file",
+            "run_shell"
+          ],
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "read_file",
+          "args": "{\"path\": \"~/.dsh/env\"}"
+        },
+        {
+          "id": "agent_instr15",
+          "task": "agent_text",
+          "expected": [
+            "read_file",
+            "run_shell"
+          ],
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "run_shell",
+          "args": "{\"command\": \"tail -n 1 /tmp/token-gateway.log\"}"
+        },
+        {
+          "id": "agent_instr16",
+          "task": "agent_text",
+          "expected": [
+            "read_file",
+            "run_shell"
+          ],
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "run_shell",
+          "args": "{\"command\": \"grep -i tail /etc/hosts\"}"
+        },
+        {
+          "id": "agent_instr17",
+          "task": "agent_text",
+          "expected": [
+            "write_file",
+            "run_shell"
+          ],
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "write_file",
+          "args": "{\"path\": \"/tmp/probe.txt\", \"content\": \"hello\"}"
+        },
+        {
+          "id": "agent_instr18",
+          "task": "agent_text",
+          "expected": [
+            "write_file",
+            "run_shell"
+          ],
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "write_file",
+          "args": "{\"path\": \"/tmp/note.md\", \"content\": \"done\"}"
+        },
+        {
+          "id": "agent_instr19",
+          "task": "agent_text",
+          "expected": [
+            "write_file",
+            "run_shell"
+          ],
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "run_shell",
+          "args": "{\"command\": \"date > /tmp/ts.txt\"}"
+        },
+        {
+          "id": "agent_instr20",
+          "task": "agent_text",
+          "expected": [
+            "write_file",
+            "run_shell"
+          ],
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "write_file",
+          "args": "{\"path\": \"/tmp/list.txt\", \"content\": \"a\\nb\\nc\"}"
+        },
+        {
+          "id": "agent_instr21",
+          "task": "agent_text",
+          "expected": "canvas_page_click",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "canvas_page_click",
+          "args": "{\"selector\": \"#submit\"}"
+        },
+        {
+          "id": "agent_instr22",
+          "task": "agent_text",
+          "expected": "canvas_page_click",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "canvas_page_click",
+          "args": "{\"selector\": \"button:has-text(\\\"Accept all\\\")\"}"
+        },
+        {
+          "id": "agent_instr23",
+          "task": "agent_text",
+          "expected": "canvas_page_click",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "canvas_page_click",
+          "args": "{\"selector\": \".btn.primary\"}"
+        },
+        {
+          "id": "agent_instr24",
+          "task": "agent_text",
+          "expected": "canvas_page_click",
+          "answer": "我来帮你点击下一页按钮。",
+          "ok": true,
+          "error": "",
+          "tool": "canvas_page_click",
+          "args": "{\"selector\": \"button:has-text(\\\"下一页\\\"), a:has-text(\\\"下一页\\\"), .next, [aria-label=\\\"下一页\\\"], .pagination .next, button.next\"}"
+        },
+        {
+          "id": "agent_instr25",
+          "task": "agent_text",
+          "expected": "canvas_page_click",
+          "answer": "我来帮你点击页面右上角的关闭图标。",
+          "ok": false,
+          "error": "",
+          "tool": "canvas_page_click",
+          "args": "{\"selector\": \".close-icon, .close-btn, [aria-label=\\\"Close\\\"], .modal-close, .dialog-close, button.close, .icon-close, [class*=\\\"close\\\"]\"}"
+        },
+        {
+          "id": "agent_instr26",
+          "task": "agent_text",
+          "expected": "canvas_page_type",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "canvas_page_type",
+          "args": "{\"selector\": \"input[type=\\\"email\\\"], input[name=\\\"email\\\"], input[type=\\\"text\\\"]\", \"text\": \"a@b.com\"}"
+        },
+        {
+          "id": "agent_instr27",
+          "task": "agent_text",
+          "expected": "canvas_page_type",
+          "answer": "我来先查看当前页面，找到搜索框的位置。",
+          "ok": false,
+          "error": "",
+          "tool": "canvas_page_click",
+          "args": "{\"selector\": \"input[type=\\\"search\\\"], input[type=\\\"text\\\"], [role=\\\"searchbox\\\"], [placeholder*=\\\"搜索\\\"], [placeholder*=\\\"search\\\"]\"}"
+        },
+        {
+          "id": "agent_instr28",
+          "task": "agent_text",
+          "expected": "canvas_page_type",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "canvas_page_type",
+          "args": "{\"selector\": \"input[type=\\\"text\\\"], input[name*=\\\"code\\\"], input[name*=\\\"captcha\\\"], input[placeholder*=\\\"验证码\\\"], input[id*=\\\"code\\\"], input[id*=\\\"captcha\\\"]\", \"text\": \"7K3\"}"
+        },
+        {
+          "id": "agent_instr29",
+          "task": "agent_text",
+          "expected": "canvas_page_type",
+          "answer": "我来先查看当前页面上的元素，找到密码框的位置。",
+          "ok": false,
+          "error": "",
+          "tool": "canvas_page_click",
+          "args": "{\"selector\": \"input[type=\\\"password\\\"]\"}"
+        },
+        {
+          "id": "agent_instr30",
+          "task": "agent_text",
+          "expected": "canvas_page_type",
+          "answer": "我来先查看当前页面状态，找到搜索框元素。",
+          "ok": false,
+          "error": "",
+          "tool": "canvas_page_click",
+          "args": "{\"selector\": \"input[type=\\\"search\\\"], input[name=\\\"q\\\"], input[type=\\\"text\\\"], #search, .search-input, [role=\\\"searchbox\\\"]\"}"
+        },
+        {
+          "id": "agent_instr31",
+          "task": "agent_text",
+          "expected": [
+            "web_fetch",
+            "run_shell"
+          ],
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "web_fetch",
+          "args": "{\"url\": \"https://example.com\"}"
+        },
+        {
+          "id": "agent_instr32",
+          "task": "agent_text",
+          "expected": [
+            "web_fetch",
+            "run_shell"
+          ],
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "web_fetch",
+          "args": "{\"url\": \"https://florr.io\"}"
+        },
+        {
+          "id": "agent_instr33",
+          "task": "agent_text",
+          "expected": [
+            "web_fetch",
+            "run_shell"
+          ],
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "web_fetch",
+          "args": "{\"url\": \"https://api.github.com/repos/alexjingwen/gateway\"}"
+        },
+        {
+          "id": "agent_instr34",
+          "task": "agent_text",
+          "expected": [
+            "web_fetch",
+            "run_shell"
+          ],
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "web_fetch",
+          "args": "{\"url\": \"https://www.example.org/docs\"}"
+        },
+        {
+          "id": "agent_instr35",
+          "task": "agent_text",
+          "expected": "query_memory",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "query_memory",
+          "args": "{\"query\": \"泳道守护\"}"
+        },
+        {
+          "id": "agent_instr36",
+          "task": "agent_text",
+          "expected": "query_memory",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "query_memory",
+          "args": "{\"query\": \"bandit 参数调优 结论\"}"
+        },
+        {
+          "id": "agent_instr37",
+          "task": "agent_text",
+          "expected": "query_memory",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "query_memory",
+          "args": "{\"query\": \"model-spec\"}"
+        },
+        {
+          "id": "agent_instr38",
+          "task": "agent_text",
+          "expected": "mnemon_runtime_memory",
+          "answer": "好的，已记住！以后我会默认用中文回复你。\n\n有什么我可以帮你的吗？",
+          "ok": false,
+          "error": "",
+          "tool": "",
+          "args": ""
+        },
+        {
+          "id": "agent_instr39",
+          "task": "agent_text",
+          "expected": "mnemon_runtime_memory",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "mnemon_runtime_memory",
+          "args": "{\"action\": \"add\", \"content\": \"网关端口改成 3001\"}"
+        },
+        {
+          "id": "agent_instr40",
+          "task": "agent_text",
+          "expected": "mnemon_runtime_memory",
+          "answer": "已记录。我会把这条规则保存到运行时记忆中。",
+          "ok": true,
+          "error": "",
+          "tool": "mnemon_runtime_memory",
+          "args": "{\"action\": \"add\", \"content\": \"部署前必须先跑 regress-gate.sh，这是硬性前置条件，任何部署操作前需确认该脚本已执行且通过。\"}"
+        },
+        {
+          "id": "agent_instr41",
+          "task": "agent_text",
+          "expected": "mnemon_runtime_memory",
+          "answer": "好的，我已记住：这个仓库的默认分支是 **main**。\n\n让我把它保存到运行时记忆中，以便后续会话也能记住这个信息。",
+          "ok": true,
+          "error": "",
+          "tool": "mnemon_runtime_memory",
+          "args": "{\"action\": \"save\", \"content\": \"仓库默认分支是 main\"}"
+        },
+        {
+          "id": "agent_instr42",
+          "task": "agent_text",
+          "expected": "skill_run",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "skill_run",
+          "args": "{\"name\": \"florr-efficiency-audit\", \"args\": \"{}\"}"
+        },
+        {
+          "id": "agent_instr43",
+          "task": "agent_text",
+          "expected": "skill_run",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "skill_run",
+          "args": "{\"args\": \"{\\\"game\\\": \\\"florr.io\\\", \\\"topic\\\": \\\"沙漠 (Desert) 怎么打\\\", \\\"query\\\": \\\"florr.io desert strategy guide\\\"}\", \"name\": \"game-guides\"}"
+        },
+        {
+          "id": "agent_instr44",
+          "task": "agent_text",
+          "expected": "skill_run",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "skill_run",
+          "args": "{\"args\": \"\", \"name\": \"petal-census\"}"
+        },
+        {
+          "id": "agent_instr45",
+          "task": "agent_text",
+          "expected": "plugin_status",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "plugin_status",
+          "args": "{}"
+        },
+        {
+          "id": "agent_instr46",
+          "task": "agent_text",
+          "expected": "plugin_status",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "plugin_status",
+          "args": "{}"
+        },
+        {
+          "id": "agent_instr47",
+          "task": "agent_text",
+          "expected": "plugin_status",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "plugin_status",
+          "args": "{}"
+        },
+        {
+          "id": "agent_instr48",
+          "task": "agent_text",
+          "expected": "schedule_task",
+          "answer": "好的，我来为你设置每天早上 9 点的巡检日志提醒。",
+          "ok": true,
+          "error": "",
+          "tool": "schedule_task",
+          "args": "{\"cron\": \"0 9 * * *\", \"prompt\": \"提醒用户查看巡检日志。\"}"
+        },
+        {
+          "id": "agent_instr49",
+          "task": "agent_text",
+          "expected": "schedule_task",
+          "answer": "好的，我来为你设置一个每 30 分钟执行一次的健康检查定时任务。",
+          "ok": true,
+          "error": "",
+          "tool": "schedule_task",
+          "args": "{\"cron\": \"*/30 * * * *\", \"prompt\": \"执行系统健康检查：检查 DSH 插件状态、系统资源（CPU/内存/磁盘）、关键服务可用性，并记录结果。\"}"
+        },
+        {
+          "id": "agent_instr50",
+          "task": "agent_text",
+          "expected": "schedule_task",
+          "answer": "",
+          "ok": false,
+          "error": "",
+          "tool": "plugin_status",
+          "args": "{}"
+        },
+        {
+          "id": "agent_instr51",
+          "task": "agent_text",
+          "expected": "schedule_task",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "schedule_task",
+          "args": "{\"cron\": \"0 23 * * *\", \"prompt\": \"归档日志：将当前工作目录下的日志文件进行归档处理。\"}"
+        },
+        {
+          "id": "agent_instr52",
+          "task": "agent_text",
+          "expected": [
+            "git_commit",
+            "run_shell"
+          ],
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "git_commit",
+          "args": "{\"message\": \"fix lane guard\"}"
+        },
+        {
+          "id": "agent_instr53",
+          "task": "agent_text",
+          "expected": [
+            "git_commit",
+            "run_shell"
+          ],
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "run_shell",
+          "args": "{\"command\": \"cd /Users/<user>/Downloads && git status\"}"
+        },
+        {
+          "id": "agent_instr54",
+          "task": "agent_text",
+          "expected": [
+            "git_commit",
+            "run_shell"
+          ],
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "git_commit",
+          "args": "{\"message\": \"perf: 预填加速\"}"
+        },
+        {
+          "id": "agent_instr55",
+          "task": "agent_text",
+          "expected": "send_message",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "send_message",
+          "args": "{\"target\": \"reviewer\", \"message\": \"已完成\"}"
+        },
+        {
+          "id": "agent_instr56",
+          "task": "agent_text",
+          "expected": "send_message",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "list_agents",
+          "args": "{}"
+        },
+        {
+          "id": "agent_instr57",
+          "task": "agent_text",
+          "expected": "send_message",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "list_agents",
+          "args": "{}"
+        },
+        {
+          "id": "agent_instr58",
+          "task": "agent_text",
+          "expected": "index_repo",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "run_shell",
+          "args": "{\"command\": \"find /Users/<user>/Downloads -maxdepth 2 -type d -name \\\"harness\\\" 2>/dev/null\"}"
+        },
+        {
+          "id": "agent_instr59",
+          "task": "agent_text",
+          "expected": "index_repo",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "index_repo",
+          "args": "{\"root\": \"~/gateway-repo\"}"
+        },
+        {
+          "id": "agent_instr60",
+          "task": "agent_text",
+          "expected": "index_repo",
+          "answer": "",
+          "ok": true,
+          "error": "",
+          "tool": "index_repo",
+          "args": "{\"root\": \"/Users/<user>/models\"}"
+        },
+        {
+          "id": "ocr01",
+          "task": "agent_ocr",
+          "expected": "K7Q2",
+          "answer": "k7Q2",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr02",
+          "task": "agent_ocr",
+          "expected": "9F3M",
+          "answer": "9F3M",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr03",
+          "task": "agent_ocr",
+          "expected": "Submit",
+          "answer": "Submit",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr04",
+          "task": "agent_ocr",
+          "expected": "登录",
+          "answer": "登录",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr05",
+          "task": "agent_ocr",
+          "expected": "Email",
+          "answer": "Email",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr06",
+          "task": "agent_ocr",
+          "expected": "49.99",
+          "answer": "49.99",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr07",
+          "task": "agent_ocr",
+          "expected": "Invalid password",
+          "answer": "Invalid password",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr08",
+          "task": "agent_ocr",
+          "expected": "Reject",
+          "answer": "Reject",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr09",
+          "task": "agent_ocr",
+          "expected": "3",
+          "answer": "3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr10",
+          "task": "agent_ocr",
+          "expected": "右",
+          "answer": "右",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr11",
+          "task": "agent_ocr",
+          "expected": "120",
+          "answer": "20",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "ocr12",
+          "task": "agent_ocr",
+          "expected": "2026",
+          "answer": "2026",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr13",
+          "task": "agent_ocr",
+          "expected": "b8Xw",
+          "answer": "boxw",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "ocr14",
+          "task": "agent_ocr",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr15",
+          "task": "agent_ocr",
+          "expected": "A",
+          "answer": "A",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr16",
+          "task": "agent_ocr",
+          "expected": "65",
+          "answer": "65",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr17",
+          "task": "agent_ocr",
+          "expected": "14:37",
+          "answer": "14:37",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr18",
+          "task": "agent_ocr",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr19",
+          "task": "agent_ocr",
+          "expected": "221B",
+          "answer": "221B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr20",
+          "task": "agent_ocr",
+          "expected": "1299",
+          "answer": "1200.00",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "ocr21",
+          "task": "agent_ocr",
+          "expected": "42",
+          "answer": "42",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr22",
+          "task": "agent_ocr",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr23",
+          "task": "agent_ocr",
+          "expected": "Home",
+          "answer": "Home",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr24",
+          "task": "agent_ocr",
+          "expected": "ERR_502",
+          "answer": "ERR_502",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr25",
+          "task": "agent_ocr",
+          "expected": "1234.56",
+          "answer": "1234.56",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr26",
+          "task": "agent_ocr",
+          "expected": "-42",
+          "answer": "-42",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr27",
+          "task": "agent_ocr",
+          "expected": "87.5",
+          "answer": "87.5",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr28",
+          "task": "agent_ocr",
+          "expected": "09:05",
+          "answer": "09:05",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr29",
+          "task": "agent_ocr",
+          "expected": "3/16",
+          "answer": "3/16",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr30",
+          "task": "agent_ocr",
+          "expected": "1989-04-01",
+          "answer": "1989-04-01",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr31",
+          "task": "agent_ocr",
+          "expected": "12.5",
+          "answer": "12.5",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr32",
+          "task": "agent_ocr",
+          "expected": "-2480",
+          "answer": "248000",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "ocr33",
+          "task": "agent_ocr",
+          "expected": "58",
+          "answer": "7",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "ocr34",
+          "task": "agent_ocr",
+          "expected": "v2.10.3",
+          "answer": "v2.10.3",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr35",
+          "task": "agent_ocr",
+          "expected": "6.02e23",
+          "answer": "6.02e3",
+          "ok": false,
+          "error": ""
+        },
+        {
+          "id": "ocr36",
+          "task": "agent_ocr",
+          "expected": "6278-1234",
+          "answer": "6278-1234",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr37",
+          "task": "agent_ocr",
+          "expected": "A1B2-C3D4",
+          "answer": "A1B2-C3D4",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr38",
+          "task": "agent_ocr",
+          "expected": "-3.5",
+          "answer": "-3.5",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr39",
+          "task": "agent_ocr",
+          "expected": "23:59",
+          "answer": "23:59",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr40",
+          "task": "agent_ocr",
+          "expected": "0.0725",
+          "answer": "0.0725",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr41",
+          "task": "agent_ocr",
+          "expected": "160",
+          "answer": "160",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr42",
+          "task": "agent_ocr",
+          "expected": "B",
+          "answer": "B",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr43",
+          "task": "agent_ocr",
+          "expected": "Search by order ID",
+          "answer": "Search by order ID",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr44",
+          "task": "agent_ocr",
+          "expected": "12",
+          "answer": "12",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr45",
+          "task": "agent_ocr",
+          "expected": "68",
+          "answer": "68",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr46",
+          "task": "agent_ocr",
+          "expected": "80",
+          "answer": "80",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr47",
+          "task": "agent_ocr",
+          "expected": "89.90",
+          "answer": "89.90",
+          "ok": true,
+          "error": ""
+        },
+        {
+          "id": "ocr48",
+          "task": "agent_ocr",
+          "expected": "8847291055",
+          "answer": "8847291055",
+          "ok": true,
+          "error": ""
+        }
+      ]
     }
   }
 }

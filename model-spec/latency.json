@@ -77,6 +77,19 @@
         "max": 171.3,
         "cv_pct": 2.4
       }
+    },
+    "qwen4omlx": {
+      "ttft_ms": 62.7,
+      "ttft_p95_ms": 68.7,
+      "e2e_short_ms": 154.5,
+      "e2e_blocking_ms": 154.5,
+      "completion_tokens": 11,
+      "samples": 5,
+      "spread": {
+        "min": 52.2,
+        "max": 73.2,
+        "cv_pct": 11.7
+      }
     }
   },
   "concurrency": {
