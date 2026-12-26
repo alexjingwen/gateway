@@ -23,6 +23,7 @@ import json
 import math
 import os
 import re
+import random
 import itertools
 import sys
 import time
@@ -97,6 +98,24 @@ USAGE_LOG = LOG_DIR / "usage.jsonl"
 # 账本轮转阈值：到点就把 usage.jsonl 改名成 usage-<ts>.jsonl（历史一律保留，只换文件）。
 # 负载分析脚本与额度统计都按 `usage*.jsonl` 通读，所以轮转不丢历史。
 USAGE_ROTATE_BYTES = _env_num("TG_USAGE_ROTATE_MB", 64, minimum=1) * 1048576
+
+# usage 图表缓存（2026-12-16）：usage.jsonl 已涨到 42MB / 16 万行，面板每 5s
+# 轮询都会走一次 /api/admin/usage?days=7，逐行 json.loads 全量 → 单次 ~390ms，
+# 是页面加载/刷新卡顿的唯一来源。缓存键=(days,key_filter,文件指纹)；账本每追加
+# 一行 mtime/size 都会变，所以缓存天然随写入失效，另有 TTL 兜底防陈旧。
+# 只缓存"按天聚合结果"（几十行），不缓存原始行，内存占用可忽略。
+USAGE_CACHE_TTL = _env_num("TG_USAGE_CACHE_TTL", 30, minimum=1)
+_USAGE_CACHE: dict = {}   # key -> (fingerprint, expire_ts, records)
+_USAGE_CACHE_LOCK = threading.Lock()
+
+
+def _usage_fingerprint() -> tuple:
+    """账本指纹：(mtime_ns, size)。轮转会换文件，mtime/size 同步变化。"""
+    try:
+        st = USAGE_LOG.stat()
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return (0, 0)
 
 OLLAMA_HOST = os.environ.get("TG_OLLAMA_HOST", "http://127.0.0.1:11434")
 RAPID_MLX_HOSTS = [h.strip() for h in os.environ.get(
@@ -566,6 +585,28 @@ def _https_enabled() -> bool:
 DEFAULT_QPS = _env_num("TG_QPS", 5, minimum=1)     # 每个 Key 每秒请求数
 DEFAULT_MAX_CONCURRENCY = _env_num("TG_CONCURRENCY", 10, minimum=1)  # 全局最大并发
 
+# ── 上游连接重试的指数退避 + full jitter ─────────────────────────────────────
+# 借鉴 LiteLLM / AWS 建行指南的成熟实践（2026-12-17）。此前连接失败固定 sleep(1)，
+# 多个请求同时遇到上游抖动会在同一毫秒整队重发（重试风暴）；full jitter 把重发时刻
+# 散布在 [0, ceil] 内，打散同步。仅作用于「连接类错误的那一次重试」，超时/HTTP 错误
+# 的既有分支不动，熔断/降级语义不变。
+RETRY_BACKOFF_BASE_S = _env_num("TG_RETRY_BACKOFF_BASE", 1.0, cast=float, minimum=0.0)
+RETRY_BACKOFF_CAP_S = _env_num("TG_RETRY_BACKOFF_CAP", 2.0, cast=float, minimum=0.0)
+
+
+def _retry_backoff_delay(attempt: int, rng=None) -> float:
+    """full jitter：uniform(0, min(cap, base * 2**attempt))。
+
+    当前连接重试只重试一次（attempt=0），ceil=min(2, 1*1)=1s，与旧的固定 1s
+    上界一致——改变的是"散布"而非"最长等待"，因此对总时延无回归。
+    用独立 rng 参数便于单测注入确定性随机源。
+    """
+    ceil_s = min(RETRY_BACKOFF_CAP_S, RETRY_BACKOFF_BASE_S * (2 ** max(0, int(attempt))))
+    if ceil_s <= 0:
+        return 0.0
+    r = rng if rng is not None else random
+    return r.uniform(0.0, ceil_s)
+
 # ── Rapid-MLX 上游串行化 ─────────────────────────────────────────────────────
 # 踩过的坑（真实事故，2026-11-11）：gmlx 的 mid-flight 注入路径有形状缺陷 —— 当一个
 # 请求正在 decode、另一个请求被塞进同一个 batch 时，qwen4_exp/vlm_model.py 的 mrope
@@ -880,6 +921,8 @@ DSH_PROXY_API = ("/api/chat/stream", "/api/health")
 # SSE 是长连接（一次深度任务可能跑十几分钟），超时按最坏情况给足。
 DSH_PROXY_TIMEOUT = _env_num("TG_DSH_TIMEOUT", 1800, minimum=10)
 DSH_TOKEN_FILE = os.path.expanduser("~/.dsh/data/dsh-gateway/token")
+# florr dashboard 页面内部固定请求这两个绝对路径，iframe 同源后打到本网关，一并转发。
+FLORR_PROXY_API = ("/api/state", "/shot")
 
 
 # ── 自动降档：把"cap 意愿"校准到"上游并行能力" ────────────────────────────────
@@ -1983,6 +2026,12 @@ def _spawn_client_watch(conn, on_gone, stop_evt, interval=0.5):
                     on_gone()
                     return
                 # 有可读数据但没有 EOF：客户端可能在发下一个请求，不能动它
+                stop_evt.wait(interval)
+            except ConnectionResetError:
+                # 客户端关闭时仍有未读响应会产生 RST，同样需要释放上游。
+                if not stop_evt.is_set():
+                    on_gone()
+                return
             except (ValueError, OSError):
                 return
 
@@ -2119,6 +2168,26 @@ def _pull_worker(task_id: str, model_name: str):
 SYS_CACHE_TTL = 2.0
 _SYS_CACHE = {"ts": 0.0, "data": None}
 _SYS_CACHE_LOCK = threading.Lock()
+
+# ── florr.io 挂机监控（面板原生卡片 + 同源 iframe 复用）─────────────────────
+# 挂机路的数据分散在几个候选目录（base / rsi / WorkBuddy 默认），且任意时刻只有一条路
+# 在跑（硬约束：单实例）。这里按顺序探测，取"日志指针存在且日志 mtime 最新"的那条路——
+# 绝不写死某一个目录，否则 base 路 STOP 后会一直监控一个死掉的数据源。
+# 可用 EGO_RUNS_DIR 显式覆盖（与 dashboard.py / daemon 的环境口径一致）。
+FLORR_RUNS_DIRS = tuple(
+    dict.fromkeys(
+        [os.environ.get("EGO_RUNS_DIR", ""),
+         os.path.expanduser("~/.dsh/florr-runs-rsi"),
+         os.path.expanduser("~/.dsh/florr-runs"),
+         os.path.expanduser("~/.workbuddy/ego-game-runs")]
+    )
+)  # tuple(str)，去重去空在下方过滤
+FLORR_CACHE_TTL = 2.0
+_FLORR_CACHE = {"ts": 0.0, "data": None}
+_FLORR_CACHE_LOCK = threading.Lock()
+# iframe 复用：dashboard.py 默认 :8787，远程设备由网关同源转发（同 DSH 桥的理由）
+FLORR_DASH_BASE = (os.environ.get("TG_FLORR_DASH_BASE", "") or "").rstrip("/")
+FLORR_PROXY_TIMEOUT = _env_num("TG_FLORR_TIMEOUT", 30, minimum=5)
 
 
 def _sh_text(argv, timeout=4.0):
@@ -2449,6 +2518,147 @@ def collect_system_metrics():
     return data
 
 
+def _florr_active_runs_dir():
+    """选出当前真正在跑（或最后在跑）的挂机路目录。
+
+    判据：daemon.log.path 指向的日志文件 mtime 最新者。base 路 STOP 后日志停在
+    10 月，rsi 路停在 12 月——取最新者即"最近活跃路"。全部缺失时返回 None。
+    """
+    best = None
+    best_mt = 0.0
+    for d in FLORR_RUNS_DIRS:
+        if not d or not os.path.isdir(d):
+            continue
+        ptr = os.path.join(d, "daemon.log.path")
+        try:
+            with open(ptr, encoding="utf-8") as f:
+                log = f.read().strip()
+        except OSError:
+            continue
+        if not log or not os.path.isfile(log):
+            continue
+        mt = os.path.getmtime(log)
+        if mt > best_mt:
+            best_mt, best = mt, {"dir": d, "log": log, "mtime": mt}
+    return best
+
+
+def collect_florr_status():
+    """面板用的 florr 挂机状态快照（fail-soft + 2s 缓存）。
+
+    口径与 auto-florr 的 dashboard.py::snapshot 对齐：读 daemon.log.path → 事件流，
+    只取面板需要的摘要字段（状态/等级/步数/死亡/换装/策略/最后决策），不整帧搬运。
+    任何一步失败都返回 {"ok": false}，绝不因一个坏日志让管理面板整页崩。
+    """
+    now = time.time()
+    with _FLORR_CACHE_LOCK:
+        cached = _FLORR_CACHE["data"]
+        if cached is not None and now - _FLORR_CACHE["ts"] < FLORR_CACHE_TTL:
+            return cached
+
+    def _fail(reason):
+        data = {"ok": False, "error": reason, "ts": now}
+        with _FLORR_CACHE_LOCK:
+            _FLORR_CACHE["data"], _FLORR_CACHE["ts"] = data, now
+        return data
+
+    active = _florr_active_runs_dir()
+    if not active:
+        return _fail("no_active_run")
+
+    log = active["log"]
+    events = []
+    try:
+        with open(log, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    events.append(json.loads(line))
+                except (ValueError, TypeError):
+                    continue  # 正在写入的末尾半行是正常的
+    except OSError:
+        return _fail("log_unreadable")
+    if not events:
+        return _fail("empty_log")
+
+    age = int(now - active["mtime"])
+    ended = next((e for e in reversed(events) if e.get("event") == "end"), None)
+    if ended:
+        status = {"code": "ended", "label": "已结束",
+                  "detail": str(ended.get("stopReason") or "")}
+    elif age < 90:
+        status = {"code": "running", "label": "正在跑",
+                  "detail": "日志 %d 秒前更新" % age}
+    else:
+        status = {"code": "idle", "label": "没在跑",
+                  "detail": "最后更新于 %d 秒前" % age}
+
+    decisions = [e for e in events if e.get("event") == "decision"]
+    levels = [(e.get("stats") or {}).get("level") for e in decisions]
+    levels = [lv for lv in levels if isinstance(lv, int)]
+
+    def _count(ev_name, key=None):
+        return sum(1 for e in events if e.get("event") == ev_name)
+
+    rnd = {
+        "steps": len(decisions),
+        "level": levels[-1] if levels else None,
+        "bestLevel": max(levels) if levels else None,
+        "deaths": _count("death"),
+        "respawns": _count("respawn"),
+        "levelUps": _count("level_up"),
+        "vlmFails": _count("vlm_fail"),
+        "stepErrors": _count("step_error"),
+        "deckChanges": _count("petal_change"),
+    }
+    xps = [e for e in events if e.get("event") == "xp"]
+    if xps and isinstance(xps[-1].get("pct"), (int, float)):
+        rnd["xpPct"] = xps[-1]["pct"]
+    scs = [e for e in events if e.get("event") == "strategy_change"]
+    strategy = None
+    if scs:
+        last = scs[-1]
+        strategy = {"mode": last.get("to"),
+                    "reason": " ".join(str(last.get("reason") or "").split())[:120]}
+    last_note = ""
+    if decisions:
+        last_note = " ".join(str(decisions[-1].get("note") or "").split())[:120]
+
+    # RL bandit 摘要（用户关注的三轨之一）：最后一次 rl_reward 的 arm 计数 + Q 值。
+    rl = None
+    rls = [e for e in events if e.get("event") == "rl_reward"]
+    if rls:
+        last = rls[-1]
+        q, n = last.get("q") or {}, last.get("n") or {}
+        rl = {"kind": last.get("kind"), "mode": last.get("mode"),
+              "reward": last.get("reward"), "q": q, "n": n,
+              "count": len(rls)}
+    # 当前生效的策略旋钮（RSI 路的 adaptive epsilon 等参数都在这里留痕）
+    knobs = None
+    kns = [e for e in events if e.get("event") == "rsi_knobs" and e.get("ok")]
+    if kns:
+        knobs = kns[-1].get("applied")
+
+    data = {
+        "ok": True,
+        "ts": now,
+        "sourceDir": active["dir"],
+        "log": log,
+        "status": status,
+        "round": rnd,
+        "strategy": strategy,
+        "rl": rl,
+        "knobs": knobs,
+        "lastNote": last_note,
+        "ageSec": age,
+    }
+    with _FLORR_CACHE_LOCK:
+        _FLORR_CACHE["data"], _FLORR_CACHE["ts"] = data, now
+    return data
+
+
 # ========== 管理 UI HTML ==========
 ADMIN_UI_HTML = r"""<!DOCTYPE html>
 <html lang="zh-CN">
@@ -2602,6 +2812,7 @@ tr:hover td{background:var(--surface2)}
 <button onclick="showView('spec',this)">模型规格</button>
 <button onclick="showView('usage',this)">用量统计</button>
 <button onclick="showView('logs',this)">请求日志</button>
+<button onclick="showView('florr',this)">挂机监控</button>
 <button onclick="showView('dsh',this)">DSH 远程操控</button>
 </nav>
 <button class="logout" onclick="logout()">退出</button>
@@ -2613,6 +2824,10 @@ tr:hover td{background:var(--surface2)}
 <div class="card" id="sysCard">
 <h2>💾 系统资源 <span class="res-stamp" id="sysStamp"></span></h2>
 <div id="sysRes"><div class="empty">读取中…</div></div>
+</div>
+<div class="card" id="florrCard">
+<h2>🎮 florr.io 挂机 <span class="res-stamp" id="florrStamp"></span></h2>
+<div id="florrRes"><div class="empty">读取中…</div></div>
 </div>
 <div class="card">
 <h2>📈 近 7 天 Token 用量</h2>
@@ -2722,6 +2937,25 @@ auto 按请求内容判族取对应一列，带图请求归网页视觉，缺失
 </div>
 <div class="card" style="padding:0">
 <div id="logsList"><div class="empty">加载中...</div></div>
+</div>
+</div>
+
+<!-- florr.io 挂机监控：同源 iframe 复用 dashboard.py 面板 -->
+<div class="view" id="v-florr">
+<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+<h2 style="font-size:18px">🎮 florr.io 挂机面板</h2>
+<div style="display:flex;gap:8px;align-items:center">
+<span id="florrFrameStatus" style="font-size:12px;color:var(--dim)">检测中…</span>
+<button class="icon-btn" onclick="reloadFlorrFrame()">🔄 重载</button>
+<button class="icon-btn" onclick="openFlorrWindow()">↗ 新窗口</button>
+</div>
+</div>
+<div class="card" style="padding:0;overflow:hidden;position:relative">
+<iframe id="florrFrame" src="about:blank" style="width:100%;height:calc(100vh - 200px);border:0;background:var(--bg)"></iframe>
+</div>
+<div style="margin-top:10px;font-size:12px;color:var(--dim);line-height:1.6">
+💡 面板进程来自 auto-florr 的 <code style="color:var(--accent)">dashboard.py</code>（默认 127.0.0.1:8787），经本网关<b>同源转发</b>，远程设备也能看。
+<br>若显示「未运行」，说明挂机面板进程没起——本机当前所有挂机路处于停用状态属正常（单实例约束）。仪表盘上的原生卡片读的是磁盘事件流，不依赖此进程。
 </div>
 </div>
 
@@ -2873,8 +3107,24 @@ if(name==='models')loadModels();
 if(name==='spec')loadSpec();
 if(name==='usage')loadUsage();
 if(name==='logs')loadLogs();
+if(name==='florr'){loadFlorrFrame();}
 if(name==='dsh'){loadDsh();}
 }
+
+// florr.io 挂机面板：同源 iframe（不鉴权，页面自身无敏感数据）
+var florrFrameLoaded=false, florrProxyEnabled=false;
+function florrFrameUrl(extra){var u='/florr/';if(extra)u+='?t='+encodeURIComponent(extra);return u;}
+function loadFlorrFrame(){
+var f=document.getElementById('florrFrame');var st=document.getElementById('florrFrameStatus');
+if(!florrProxyEnabled){st.textContent='未启用代理，请配置 TG_FLORR_DASH_BASE';return;}
+if(!florrFrameLoaded){f.src=florrFrameUrl();florrFrameLoaded=true;}
+st.textContent='已请求加载面板';
+}
+function reloadFlorrFrame(){
+if(!florrProxyEnabled)return loadFlorrFrame();
+var f=document.getElementById('florrFrame');f.src=florrFrameUrl(Date.now());florrFrameLoaded=true;
+}
+function openFlorrWindow(){if(!florrProxyEnabled)return loadFlorrFrame();window.open(florrFrameUrl(Date.now()),'_blank');}
 
 // DSH（DeepSeek harness）远程操控：同源 iframe + 自动载入 token
 var dshToken='';
@@ -2988,8 +3238,44 @@ document.getElementById('dashStats').innerHTML=`
 <div class="stat"><div class="label">日志大小</div><div class="value">${d.log_size_mb}MB</div><div class="sub">${d.listen}</div></div>
 `;
 renderSys(d.system);
+florrProxyEnabled=!!d.florr_proxy_enabled;
+renderFlorr(d.florr);
 load7dChart();
 }catch(e){console.error(e);}
+}
+
+// florr 挂机卡片——数据来自后端 collect_florr_status()（磁盘事件流，不依赖面板进程）
+function renderFlorr(f){
+var box=document.getElementById('florrRes');if(!box)return;
+var stamp=document.getElementById('florrStamp');
+if(stamp&&f&&f.ts)stamp.textContent='更新于 '+new Date(f.ts*1000).toLocaleTimeString('zh-CN',{hour12:false});
+if(!f||!f.ok){
+var err=(f&&f.error)||'unavailable';
+var hint=err==='no_active_run'?'（没有任何挂机路数据目录）':(err==='log_unreadable'||err==='empty_log'?'（日志未就绪）':'');
+box.innerHTML='<div class="res-row"><span>挂机状态</span><b style="color:var(--dim)">未运行 '+hint+'</b></div>';
+return;
+}
+var s=f.status||{},r=f.round||{};
+var code=s.code||'idle';
+var col=code==='running'?'var(--green)':(code==='ended'?'var(--yellow)':'var(--dim)');
+var st=r.strategy||{};
+var rows=[
+['状态','<b style="color:'+col+'">'+(s.label||code)+'</b> <span style="color:var(--dim)">'+(s.detail||'')+'</span>'],
+['等级','<b>'+(r.level!=null?r.level:'-')+'</b> <span style="color:var(--dim)">最高 '+(r.bestLevel!=null?r.bestLevel:'-')+' · 升级 '+(r.levelUps||0)+'</span>'],
+['本轮步数','<b>'+(r.steps||0)+'</b> <span style="color:var(--dim)">死亡 '+(r.deaths||0)+' · 复活 '+(r.respawns||0)+'</span>'],
+['卡组变化','<b>'+(r.deckChanges||0)+'</b> <span style="color:var(--dim)">换装/认名 '+(r.deckChanges||0)+' 次</span>'],
+['异常','<b>'+((r.vlmFails||0)+(r.stepErrors||0))+'</b> <span style="color:var(--dim)">模型失败 '+(r.vlmFails||0)+' · 单步异常 '+(r.stepErrors||0)+'</span>'],
+['当前打法','<b>'+(st.mode||'-')+'</b> <span style="color:var(--dim)">'+(st.reason||'')+'</span>'],
+];
+if(typeof r.xpPct==='number')rows.push(['经验进度','<b>'+(r.xpPct*100).toFixed(0)+'%</b>']);
+var rl=f.rl;
+if(rl&&rl.n){
+var arms=Object.keys(rl.n).map(k=>k+' '+(rl.n[k]!=null?rl.n[k]:'-')).join(' · ');
+rows.push(['RL arm 计数','<span style="color:var(--dim)">'+arms+'</span>']);
+rows.push(['RL 最近奖励','<b>'+(rl.reward!=null?rl.reward:'-')+'</b> <span style="color:var(--dim)">'+(rl.mode||'')+' · '+(rl.count||0)+' 次更新</span>']);
+}
+if(f.lastNote)rows.push(['最近决策','<span style="color:var(--dim)">'+f.lastNote+'</span>']);
+box.innerHTML='<div class="res-grid"><div class="res-box">'+rows.map(x=>'<div class="res-row"><span>'+x[0]+'</span><span>'+x[1]+'</span></div>').join('')+'</div></div>';
 }
 
 // 系统资源（内存 / 显存）——数据来自后端 collect_system_metrics()，随仪表盘 5s 轮询刷新
@@ -5982,26 +6268,23 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
         "proxy-authenticate", "proxy-authorization", "te", "trailers", "upgrade",
     ))
 
-    def _proxy_dsh(self) -> bool:
-        """把 DSH harness 的 webchat 同源转发出去。已处理返回 True。
+    def _proxy_loopback(self, base, prefix, api_whitelist, timeout, tag, err_label):
+        """同源反向代理的通用实现：DSH webchat 与 florr dashboard 共用。
 
-        转发三类路径：
-          · /dsh、/dsh/**   → 去掉 /dsh 前缀后交给 :8790（页面本身）
-          · /api/health     → DSH 的健康/会话摘要（页面与状态灯都用它）
-          · /api/chat/stream→ 派活的 SSE 长连接
-
-        SSE 必须按行即时转发：用 read(n) 会等凑满 n 字节才返回，深度任务的首个
-        字节会被憋住数秒，看起来像"发了没反应"。
+        · /<prefix>、/<prefix>/**  → 去掉前缀后交给 base（页面本身）
+        · api_whitelist 里的绝对路径 → 原样转发（iframe 里页面固定请求的那些）
+        白名单而非前缀匹配：/api/admin/* 属于本网关，绝不能漏进上游。
+        SSE 必须按行即时转发：read(n) 会等凑满 n 才返回，首个字节会被憋住数秒。
         """
-        if not DSH_BASE:
+        if not base:
             return False
         path = self.path.split("?", 1)[0]
         query = self.path[len(path):]
-        if path == "/dsh" or path.startswith("/dsh/"):
-            target = path[len("/dsh"):] or "/"
+        if path == prefix or path.startswith(prefix + "/"):
+            target = path[len(prefix):] or "/"
             if not target.startswith("/"):
                 target = "/" + target
-        elif path in DSH_PROXY_API:
+        elif path in api_whitelist:
             target = path
         else:
             return False
@@ -6015,19 +6298,19 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
         if n > 0:
             body = self.rfile.read(n)
 
-        req = urllib.request.Request(DSH_BASE + target + query, data=body,
+        req = urllib.request.Request(base + target + query, data=body,
                                      method=self.command)
         for h in ("Content-Type", "Accept", "Authorization", "Cache-Control"):
             v = self.headers.get(h)
             if v:
                 req.add_header(h, v)
         try:
-            resp = urllib.request.urlopen(req, timeout=DSH_PROXY_TIMEOUT)
+            resp = urllib.request.urlopen(req, timeout=timeout)
         except _ue.HTTPError as e:          # 上游的业务错误要原样透传，不能吞成 502
             resp = e
         except Exception as e:              # noqa: BLE001
-            self._send_error(502, "dsh_unreachable",
-                             f"DSH gateway 不可达（{DSH_BASE}）：{type(e).__name__}: {e}")
+            self._send_error(502, tag + "_unreachable",
+                             f"{err_label} 不可达（{base}）：{type(e).__name__}: {e}")
             return True
 
         with resp:
@@ -6037,7 +6320,7 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                 if k.lower() in self._DSH_HOP_HEADERS:
                     continue
                 self.send_header(k, v)
-            self.send_header("X-TG-Proxy", "dsh")
+            self.send_header("X-TG-Proxy", tag)
             self.end_headers()
             try:
                 if "event-stream" in (resp.headers.get("Content-Type") or "").lower():
@@ -6057,9 +6340,24 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                 pass                        # 客户端关页面/断网：正常收尾，别刷错误日志
         return True
 
+    def _proxy_dsh(self) -> bool:
+        """把 DSH harness 的 webchat 同源转发出去（/dsh/** + 两个固定 API）。"""
+        return self._proxy_loopback(
+            DSH_BASE, "/dsh", DSH_PROXY_API, DSH_PROXY_TIMEOUT, "dsh", "DSH gateway")
+
+    def _proxy_florr(self) -> bool:
+        """把 florr 挂机面板同源转发出去（/florr/** + /api/state + /shot）。
+
+        dashboard.py 页面里固定请求绝对路径 /api/state 与 /shot；同源后打到本网关，
+        必须一并转发。白名单保证 /api/admin/* 不会被误送进面板进程。
+        """
+        return self._proxy_loopback(
+            FLORR_DASH_BASE, "/florr", FLORR_PROXY_API, FLORR_PROXY_TIMEOUT,
+            "florr", "florr dashboard")
+
     def do_OPTIONS(self):
         self._normalize_path()
-        if self._is_dsh_path():
+        if self._is_dsh_path() or self._is_florr_path():
             self.send_response(204)
             self.end_headers()
             return
@@ -6072,13 +6370,20 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
         p = self.path.split("?", 1)[0]
         return bool(DSH_BASE) and (p == "/dsh" or p.startswith("/dsh/") or p in DSH_PROXY_API)
 
+    def _is_florr_path(self) -> bool:
+        p = self.path.split("?", 1)[0]
+        return bool(FLORR_DASH_BASE) and (
+            p == "/florr" or p.startswith("/florr/") or p in FLORR_PROXY_API)
+
     def do_GET(self):
         global active_concurrency
         self._normalize_path()
         path = self.path.split("?", 1)[0]
 
-        # DSH 远程操控：必须在鉴权之前，iframe 里不会带本网关的 API key
+        # DSH / florr 同源代理：必须在鉴权之前，iframe 里不会带本网关的 API key
         if self._proxy_dsh():
+            return
+        if self._proxy_florr():
             return
 
         # 健康检查（无需鉴权）
@@ -6087,6 +6392,27 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
             self._send_json({"status": "ok", "version": "1.0.0",
                              "uptime": int(time.time() - _start_ts),
                              "watchdog": _wd_snapshot()})
+            return
+
+        # ── 分层健康端点（借鉴 K8s 探针 / agentgateway，2026-12-17）────────────────
+        # 关键：liveness 只回答"进程有没有卡死"，绝不能查依赖——否则上游抖一下
+        # 外部编排器就会把整个网关判死重启，局部故障放大成全网故障。
+        if path == "/livez":
+            self._send_json({"status": "alive",
+                             "uptime": int(time.time() - _start_ts),
+                             "version": "1.0.0"})
+            return
+
+        # readiness 只看本地容量（在飞数 / 并发上限），不查上游/下游依赖。
+        # 满负荷时返回 503 让调用方暂停派活，而非让进程重启。
+        if path == "/readyz":
+            _active = active_concurrency
+            _max = _conc_limit()
+            _ready = _active < _max
+            self._send_json({"status": "ready" if _ready else "saturated",
+                             "active": _active, "max": _max,
+                             "uptime": int(time.time() - _start_ts)},
+                            status=200 if _ready else 503)
             return
 
         # 管理面板 UI（无需鉴权，页面内输入 Admin Token）
@@ -6266,6 +6592,8 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
 
         # DSH 派活走 POST /api/chat/stream（SSE）；同样必须在鉴权与 body 解析之前
         if self._proxy_dsh():
+            return
+        if self._proxy_florr():
             return
 
         if path.startswith("/api/admin/"):
@@ -6903,9 +7231,11 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                     if isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError):
                         break
                     if attempt == 0 and resp is None:
-                        # 首次连接失败，等 1 秒后重试一次
-                        log(f"⚠️ 上游连接失败，1秒后重试: {e}")
-                        time.sleep(1)
+                        # 首次连接失败：指数退避 + full jitter 后重试一次。
+                        # 与旧的固定 1s 上界一致，但把重发时刻散布开，避免重试风暴。
+                        _delay = _retry_backoff_delay(attempt)
+                        log(f"⚠️ 上游连接失败，{_delay:.2f}s 后重试（退避+抖动）: {e}")
+                        time.sleep(_delay)
                         continue
                     break
 
@@ -7526,6 +7856,8 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
                 "prefix_cache": PREFIX_CACHE.stats(),
                 "model_spec": model_spec_summary(),
                 "system": collect_system_metrics(),
+                "florr": collect_florr_status(),
+                "florr_proxy_enabled": bool(FLORR_DASH_BASE),
             })
             return
 
@@ -7544,30 +7876,42 @@ class GatewayHandler(http.server.BaseHTTPRequestHandler):
             qs = parse_qs(urlparse(self.path).query)
             days = int(qs.get("days", ["7"])[0])
             key_filter = qs.get("key", [None])[0]
-            result = []
-            # 从 JSONL 日志里聚合
-            if USAGE_LOG.exists():
-                cutoff = time.time() - days * 86400
-                agg = defaultdict(lambda: {"total": 0, "prompt": 0, "completion": 0, "reqs": 0})
-                with open(USAGE_LOG) as f:
-                    for line in f:
-                        try:
-                            r = json.loads(line)
-                            if r.get("ts", 0) < cutoff:
-                                continue
-                            if key_filter and not r.get("api_key", "").startswith(key_filter[:8]):
-                                continue
-                            d = r.get("date")
-                            agg[d]["total"] += r.get("total_tokens", 0)
-                            agg[d]["prompt"] += r.get("prompt_tokens", 0)
-                            agg[d]["completion"] += r.get("completion_tokens", 0)
-                            agg[d]["reqs"] += 1
-                        except Exception:
-                            continue
-                for d in sorted(agg.keys()):
-                    row = {"date": d}
-                    row.update(agg[d])
-                    result.append(row)
+            fp = _usage_fingerprint()
+            ck = (days, key_filter or "", fp)
+            now = time.time()
+            with _USAGE_CACHE_LOCK:
+                hit = _USAGE_CACHE.get(ck)
+                if hit and hit[1] > now and hit[0] == fp:
+                    result = hit[2]                       # 命中：跳过 42MB 全量重读
+                else:
+                    result = []
+                    # 从 JSONL 日志里聚合
+                    if USAGE_LOG.exists():
+                        cutoff = now - days * 86400
+                        agg = defaultdict(lambda: {"total": 0, "prompt": 0, "completion": 0, "reqs": 0})
+                        with open(USAGE_LOG) as f:
+                            for line in f:
+                                try:
+                                    r = json.loads(line)
+                                    if r.get("ts", 0) < cutoff:
+                                        continue
+                                    if key_filter and not r.get("api_key", "").startswith(key_filter[:8]):
+                                        continue
+                                    d = r.get("date")
+                                    agg[d]["total"] += r.get("total_tokens", 0)
+                                    agg[d]["prompt"] += r.get("prompt_tokens", 0)
+                                    agg[d]["completion"] += r.get("completion_tokens", 0)
+                                    agg[d]["reqs"] += 1
+                                except Exception:
+                                    continue
+                        for d in sorted(agg.keys()):
+                            row = {"date": d}
+                            row.update(agg[d])
+                            result.append(row)
+                    # 只保留最近若干 key 组合，防缓存无界增长
+                    if len(_USAGE_CACHE) > 32:
+                        _USAGE_CACHE.clear()
+                    _USAGE_CACHE[ck] = (fp, now + USAGE_CACHE_TTL, result)
             self._send_json({"days": days, "records": result})
             return
 

@@ -93,7 +93,7 @@ class Stub:
                 r, _, _ = select.select([conn], [], [], 0.2)
                 if r:
                     try:
-                        if conn.recv(1, socket.MSG_PEEK) == b"":
+                        if not conn.recv(65536):  # 消费分包到达的剩余请求体，才能观测 EOF
                             self.t_eof = time.time()
                             return
                     except OSError:
@@ -164,8 +164,13 @@ def main():
                + str(len(body)).encode() + b"\r\n\r\n" + body)
         s = socket.create_connection(("127.0.0.1", port), timeout=10)
         s.sendall(req)
-        got = s.recv(4096)                       # 收到第一个 chunk
-        check("收到首个 chunk", b"x" in got or b"data:" in got, got[:60])
+        got = b""
+        while b'data: ' not in got and len(got) < 65536:
+            chunk = s.recv(4096)
+            if not chunk:
+                break
+            got += chunk
+        check("收到首个 chunk", b"data: " in got, got[:60])
         # 等 stub 确实吐过 chunk，再断开客户端（此时网关上没有后续写，只能靠旁路探测）
         for _ in range(50):
             if stub.t_chunk:

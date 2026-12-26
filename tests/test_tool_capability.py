@@ -149,7 +149,8 @@ def start_gateway(stub_port, extra_env=None, auto_quality=None):
     d = tempfile.mkdtemp(prefix="gw-toolcap-")
     os.makedirs(os.path.join(d, "logs"), exist_ok=True)
     port = free_port()
-    g = {"max_concurrency": 8, "allow_models": ["*"], "deny_models": [],
+    # Stub models consume no host RAM. Keep this capability test independent of memory pressure.
+    g = {"memory_reserve_ratio": 0, "max_concurrency": 8, "allow_models": ["*"], "deny_models": [],
          "listen_host": "127.0.0.1", "listen_port": port}
     if auto_quality:
         g["auto_quality"] = list(auto_quality)

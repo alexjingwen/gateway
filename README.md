@@ -2594,3 +2594,17 @@ task 内恒定（0.84），候选池无差异 → bandit 上线无收益预期�
 - **迁移约束**：本机 `github.com:443` 被代理拦截、仅 `api.github.com` 可达，故推送走 `tools/push-via-api.py`（Git Data API）。
 - **未纳入**：`config.json`（含真实 token）、`certs/`、`clients/`、`logs/` 等运维密钥在 `.gitignore` 中，不随仓库分发。
 - **服务端源码**：`token-gateway.py` 已纳入本仓库（单文件、纯标准库），`git clone` 后可直接运行；`tg_watchdog.py` 为可选的自愈模块。
+
+## 挂机监控和回归测试
+
+管理页的挂机卡片读取本机日志，优先显示最近活动的目录。独立面板代理默认关闭。需要嵌入页面时，先在入口限制访问者，再设置 `TG_FLORR_DASH_BASE=http://127.0.0.1:8787` 并重启网关。该代理允许未携带网关密钥的请求访问 `/florr/`、`/api/state` 和 `/shot`，可能包含截图。只应连接可信的本地服务。
+
+测试文件是独立脚本，部分脚本会直接退出进程。请在仓库根目录逐个执行。集成测试会在回环地址启动临时服务。
+
+```sh
+for test in tests/test_*.py; do
+  python3 "$test" || exit 1
+done
+```
+
+排查断连时先运行 `tests/test_client_disconnect.py`。它会检查收到第一段 SSE 数据后关闭客户端能否及时释放上游连接。工具路由测试使用模拟模型，关闭了测试实例的内存门槛，生产配置不受影响。
