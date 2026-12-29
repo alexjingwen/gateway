@@ -6,13 +6,14 @@
   agent_text 网页操控-文本接地：HTML/DOM/文字/浏览器 API，页面已被工具文本化
   agent_ocr  网页操控-视觉接地：从截图读取验证码/按钮/表单/数值，需真实图像输入
 
-文本三族各 50 道客观题 + agent_ocr 24 道图片题，答案程序化核对。
+竞赛 120 题、代码 100 题、文本操控 150 题、图片 48 题，答案程序化核对。
 agent_ocr 只对 capability.json 中 vision=true 的模型跑，其余记 N/A 而非 0 分。
 分任务质量 = 该族客观题正确率；主观盲评只保留在总 quality 里，不进分族分
 （主观题每族样本太少，且 judge 自身在被测集合内）。
 
 输出 quality_tasks.json，由 run_spec.py 合并到 model-spec.json 的 quality.by_task。
 """
+import argparse
 import base64
 import json
 import os
@@ -23,6 +24,7 @@ import time
 HERE = pathlib.Path(__file__).parent
 sys.path.insert(0, str(HERE))
 from spec_common import MODELS, chat  # noqa: E402
+from quality_snapshot import failed_groups, revision, row_group, save_snapshot  # noqa: E402
 from bench_quality import answer_of, check  # noqa: E402
 from precise_check import check as precise_check  # noqa: E402
 from agent_text_extra import AGENT_TEXT_EXTRA  # noqa: E402
@@ -414,13 +416,16 @@ def task_of(sid: str) -> str:
     raise ValueError("unknown task id: " + sid)
 
 
-def vision_models():
-    """从 capability.json 取实测 vision=true 的模型 key；缺失时保守返回空集。"""
+def vision_flags():
+    """只接受明确的布尔值，缺失记录不能视为 vision=false。"""
     try:
-        caps = json.loads((HERE / "capability.json").read_text())
-    except Exception:
-        return set()
-    return {k for k, v in (caps.get("models") or {}).items() if v.get("vision") is True}
+        caps = json.loads((HERE / "capability.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(caps, dict) or not isinstance(caps.get("models"), dict):
+        return {}
+    return {key: rec["vision"] for key, rec in caps["models"].items()
+            if isinstance(rec, dict) and isinstance(rec.get("vision"), bool)}
 
 
 def image_messages(image_file: str, question: str):
@@ -500,11 +505,11 @@ def selfcheck():
           flush=True)
 
 
-def _family_counts(rows):
+def _family_counts(rows, *, skip_ocr=False):
     by_task = {}
     for t in TASK_NAMES:
         cells = [r for r in rows if r["task"] == t]
-        if t == "agent_ocr" and not cells:
+        if t == "agent_ocr" and not cells and skip_ocr:
             by_task[t] = {"accuracy": None, "correct": 0, "total": 0, "errors": 0,
                           "skipped": True, "reason": "capability vision=false"}
             continue
@@ -526,10 +531,12 @@ def _selected_models():
     这里不直接 import spec_common.selected：运行时侧的 spec_common 没有那个函数
     （仓库侧有），直接依赖会让两侧文件不能是同一份。
     """
-    raw = (os.environ.get("BENCH_ONLY") or "").strip()
-    if not raw:
+    raw = os.environ.get("BENCH_ONLY")
+    if raw is None:
         return MODELS
     want = [x.strip() for x in raw.split(",") if x.strip()]
+    if not want:
+        raise SystemExit("BENCH_ONLY 需要至少一个模型名，全量跑请移除此变量")
     bad = [x for x in want if x not in MODELS]
     if bad:
         raise SystemExit("BENCH_ONLY 含未知模型: %s（可选: %s）"
@@ -543,59 +550,71 @@ _FAMILY_GROUPS = {"contest": {"contest"}, "code": {"code"},
                   "agent_ocr": {"agent_ocr"}}
 
 
-def _row_group(sid):
-    """行所属的可重跑分组（比族更细，便于只重测 60 道工具题）。"""
-    if sid.startswith("agent_instr"):
-        return "agent_instr"
-    if sid.startswith("agent_text"):
-        return "agent_short"
-    if sid.startswith("ocr"):
-        return "agent_ocr"
-    if sid.startswith("contest"):
-        return "contest"
-    if sid.startswith("code"):
-        return "code"
-    raise ValueError("unknown task id: " + sid)
-
-
 def _expand_only(only):
+    if only is None:
+        return set(_GROUPS)
+    if not only:
+        raise SystemExit("--only 需要至少一个分组名")
     fams = set()
     for x in only:
         if x == "agent_text":
             fams.update({"agent_short", "agent_instr"})
-        else:
+        elif x in _GROUPS:
             fams.add(x)
+        else:
+            raise SystemExit("--only 未知分组 %s，可选 %s" % (
+                x, ", ".join((*_GROUPS, "agent_text"))))
     return fams
 
 
+def _previous_models():
+    path = HERE / "quality_tasks.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"无法读取 {path.name}，已取消评测：{exc}") from exc
+    if (not isinstance(data, dict) or data.get("schema", 2) != 2
+            or not isinstance(data.get("models"), dict)
+            or any(not isinstance(v, dict) for v in data["models"].values())):
+        raise SystemExit(f"{path.name} 格式不兼容，已取消评测")
+    return data["models"]
+
+
 def run(only=None):
-    """跑分。only 给定时只重跑指定分组，其余行的明细与 by_task 沿用上次结果。
-
-    分组：contest / code / agent_short（90 短问答）/ agent_instr（60 工具题）/ agent_ocr。
-    `--only agent_text` 展开成 agent_short + agent_instr；`--only agent_instr`
-    只重测 60 道工具题，用于改判据后复核，不必重跑 90 道短问答。
-    """
-    fams = _expand_only(only) if only else set(_GROUPS)
-    prev_models = {}
-    prev_path = HERE / "quality_tasks.json"
-    if only and prev_path.exists():
-        try:
-            prev_models = json.loads(prev_path.read_text())["models"]
-        except Exception as e:  # noqa: BLE001 —— 读不到就退化为全量跑
-            print("  (warn) 上一次 quality_tasks.json 不可用，按全量跑: %s" % e, flush=True)
-
-    out = {}
-    vision = vision_models()
-    for key, m in _selected_models().items():
+    """BENCH_ONLY 按模型筛选，--only 按题组筛选，两个维度可独立或组合使用。"""
+    selected = _selected_models()
+    fams = _expand_only(only)
+    filtered = only is not None or "BENCH_ONLY" in os.environ
+    # 全量重建也要检查历史 OCR 成绩，但不会沿用旧模型或旧题目。
+    prev_models = _previous_models()
+    out = dict(prev_models) if filtered else {}
+    flags = vision_flags()
+    vision = {key for key, enabled in flags.items() if enabled}
+    if "agent_ocr" in fams:
+        missing = selected.keys() - flags.keys()
+        if missing:
+            raise SystemExit(f"{', '.join(sorted(missing))} 未确认视觉能力，请核对 capability.json")
+        for key in selected.keys() - vision:
+            old_ocr = (prev_models.get(key, {}).get("by_task") or {}).get("agent_ocr") or {}
+            if old_ocr.get("total"):
+                raise SystemExit(f"{key} 已有 OCR 成绩，但当前未确认视觉能力，请核对 capability.json")
+    print("=== 分任务族质量实测，模型 %s，题组 %s ===" % (
+        ", ".join(selected), ", ".join(g for g in _GROUPS if g in fams)), flush=True)
+    for key, m in selected.items():
+        if fams == {"agent_ocr"} and key not in vision:
+            print(f"  跳过 {key}，没有已确认的视觉能力", flush=True)
+            continue
         t0 = time.time()
-        prev = prev_models.get(key) or {}
+        prev = prev_models.get(key, {}) if only is not None else {}
         # 未重跑的行沿用上次明细，保证 detail 仍是完整可审计的一份
         rows = [r for r in (prev.get("detail") or [])
-                if _row_group(r["id"]) not in fams]
+                if row_group(r["id"]) not in fams]
         carried = len(rows)
 
         for sid, q, expected, kind in TASKS:
-            if _row_group(sid) not in fams:
+            if row_group(sid) not in fams:
                 continue
             # 竞赛题里 122B 会写整段 LaTeX 推导：512 上限会把分数题截在
             # "\frac{20}{4" 这类位置，答案根本没说完（实测 flash 被截 3 题）。
@@ -635,16 +654,26 @@ def run(only=None):
                     "error": err[:160],
                 })
 
-        by_task = _family_counts(rows)
+        failed = failed_groups(rows[carried:])
+        if failed:
+            raise SystemExit(f"{key} 的 {', '.join(failed)} 全部请求失败，已保留原始快照")
+
+        by_task = _family_counts(rows, skip_ocr=flags.get(key) is False)
         # 未重跑的族一般已由"沿用明细"覆盖；只有上次明细本身缺失（如 OCR 跳过的模型）
         # 才需要把上次的 by_task 原样搬过来，保住 skipped/N-A 语义。
         prev_bt = prev.get("by_task") or {}
         for t in TASK_NAMES:
+            if t == "agent_ocr" and key in flags and not prev_bt.get(t, {}).get("total"):
+                # 恢复能力文件后，允许先前未测 OCR 的纯文本模型确认为 N/A。
+                continue
             if (not (fams & _FAMILY_GROUPS[t])
                     and not by_task[t].get("total") and t in prev_bt):
                 by_task[t] = prev_bt[t]
 
         out[key] = {
+            "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+            "updated_groups": [g for g in _GROUPS if g in fams
+                               and (g != "agent_ocr" or key in vision)],
             "task_accuracy": {t: by_task[t]["accuracy"] for t in TASK_NAMES},
             "by_task": by_task,
             "elapsed_s": round(time.time() - t0, 1),
@@ -659,26 +688,26 @@ def run(only=None):
                   sum(by_task[t]["errors"] for t in TASK_NAMES),
                   out[key]["elapsed_s"], len(rows) - carried, carried),
               flush=True)
-    # 本次没跑到的模型（BENCH_ONLY 收窄时）保留上次整块，避免把 json 截断
-    for k, v in prev_models.items():
-        out.setdefault(k, v)
+    if fams == {"agent_ocr"} and not (vision & selected.keys()):
+        raise SystemExit("所选模型没有可执行的评测，原始快照未变更")
     return out
 
 
 def main():
-    only = None
-    if "--only" in sys.argv:
-        only = [x.strip() for x in sys.argv[sys.argv.index("--only") + 1].split(",") if x.strip()]
-    print("=== 分任务族质量实测（%d 短问答 + %d agent_instr + %d OCR 题 × %d 模型）%s===" % (
-        len(TASKS), len(AGENT_INSTR_TASKS), len(OCR_TASKS), len(MODELS),
-        "  仅重跑 %s" % only if only else "  全量"), flush=True)
+    parser = argparse.ArgumentParser(description="模型分任务质量评测，用 BENCH_ONLY 选择模型")
+    parser.add_argument("--only", help="逗号分隔的题组，可选 " + ", ".join((*_GROUPS, "agent_text")))
+    args = parser.parse_args()
+    only = None if args.only is None else [x.strip() for x in args.only.split(",") if x.strip()]
+    path = HERE / "quality_tasks.json"
+    before = revision(path)
     selfcheck()
     models = run(only)
     result = {
         "schema": 2,
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "method": {
             "tasks": {
-                "contest": "竞赛解题：数学/信息学风格，100 题，程序化核对答案",
+                "contest": "竞赛解题：数学/信息学风格，120 题，程序化核对答案",
                 "code": "代码工程：语言语义/调试/复杂度/工具链，100 题",
                 "agent_text": "网页操控-文本接地：短问答题（API/DOM/几何）+ "
                               "agent_instr 长上下文工具选择（指令在前、4 条英文注入在后、"
@@ -723,8 +752,7 @@ def main():
         },
         "models": models,
     }
-    path = HERE / "quality_tasks.json"
-    path.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+    save_snapshot(path, result, before)
     print("saved", path, flush=True)
 
 

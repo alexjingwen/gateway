@@ -348,6 +348,30 @@ TG_AUTO_TIER_LIGHT_CHARS=600
 - **能力是硬约束，不是分数**：`capabilities.vision=false` 的模型在带图请求里直接出局，不会因为质量分高而被选中；`agent_ocr` 对它们记 `N/A`（`skipped`），既不是 0 也不是满分。旧实现只按模型名里的 `vl/vision` 判断，导致名字不含视觉关键字的视觉模型（本机 flash 挂了 `mmproj`）被当成文本模型、图片在网关侧被丢掉。
 - **任务族判定**：`_auto_req_task()` 先看工具名，再看正文关键词，优先级 `agent > code > contest`；消息里出现 `image_url` 时网页类请求升级为 `agent_ocr`。判错族只影响取哪一列质量分，不改变候选池。
 
+#### 增量复测与离线校验
+
+`BENCH_ONLY` 用逗号分隔模型键名，`--only` 用逗号分隔题组。只设前者会重测所选模型的全部适用题目，其他模型的明细保持原样。只设后者会重测所有模型的对应题组。两个筛选条件同时使用时取交集。题组可选 `contest`、`code`、`agent_short`、`agent_instr` 和 `agent_ocr`，其中 `agent_text` 同时选择 `agent_short` 和 `agent_instr`。移除两个筛选条件才会按当前模型清单全量重建。
+
+以下命令使用本地快照和模拟答复，不需要运行中的网关或模型。
+
+```bash
+python3 tests/test_quality_snapshot.py
+```
+
+以下示例会向配置的模型发送评测请求，并更新 `model-spec/quality_tasks.json`。合并规格前可以先看差异。
+
+```bash
+BENCH_ONLY=qwen4omlx python3 model-spec/bench_quality_tasks.py --only agent_instr
+git diff --stat -- model-spec/quality_tasks.json
+python3 model-spec/merge_quality_tasks.py
+```
+
+全量重建或选择含 `agent_ocr` 的题组时，脚本会先检查 `capability.json`。每个所选模型都需要明确的布尔值 `vision`。能力记录缺失，或已有 OCR 成绩与 `vision=false` 冲突时，评测在发送请求前停止。仅补测文本题时可以沿用旧的 OCR 记录。首次只跑文本题的视觉模型需要补测 `--only agent_ocr` 后才能合并。仅确认不支持视觉的模型会将 OCR 标为 `skipped`。
+
+旧快照无法读取、模型或题组未知、任一模型的任一实测题组全部请求失败，都会阻止写入。短问答和工具题分别检查。个别请求失败仍从分母剔除，答错的题照常计分。合并时也会检查历史明细中的整组失败，并拒绝用跳过的 OCR 覆盖已有成绩。
+
+脚本先写同目录临时文件，检查原文件是否已变化，再原子替换。请串行执行写入同一快照的命令。文件的 `generated_at` 表示生成时间。每个模型的 `updated_at` 和 `updated_groups` 表示最近一次更新的时间与范围。未重测的旧记录可以没有这两个字段。首次只测部分题组可以保存明细，合并前需补齐适用题目。合并脚本会先备份规格文件，保留其余模型、综合分、速度、时延和内存数据。
+
 #### 急需标记（实时场景）
 
 `latency` 常驻但默认权重为 0，因此**现有路由行为不变**。是否抬高它完全由请求侧显式打标决定，网关不从 `max_tokens` 反推意图：

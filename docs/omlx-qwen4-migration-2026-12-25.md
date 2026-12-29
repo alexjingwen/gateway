@@ -183,7 +183,7 @@ MTP 接受率 **62.5%–76.4%**，`tok/cycle` **2.0–2.33**。实现 decode 101
 3. **官方性能数据不可外推**：官方 M5 Ultra 277.6 tok/s 系 M5 硬件（1.2 TB/s 带宽 + GPU Neural Accelerator）实测；本机 M3 Ultra（819 GB/s）实测 decode 约 125–147 tok/s，符合官方基准库同款 M3 Ultra 记录（TG 130–190 tok/s）。
 4. **`huggingface.co` 与 `hf-mirror.com` 不可用**：前者经代理 502，后者约 15 GB 后限速至 0.12 MB/s；本次改走 ModelScope 同名仓库（实测 388 MB/s）。`hf` CLI 在本沙箱因 `.gitignore.lock` 文件锁阻塞，改用 aria2c + 校验脚本。
 5. **oMLX 进程曾被一次性回收**：后台拉起方式不当会被回收且日志无报错；已由 `start-omlx.py`（`start_new_session=True`）与 watchdog 兜底，本次回归已实测。
-6. **`BENCH_ONLY` 不合并旧结果**：`bench_quality_tasks.py` 在过滤模式下会覆盖 `quality_tasks.json` 为单模型；本次已从备份合并恢复 6 个模型明细。后续若复测需注意备份。
+6. **`BENCH_ONLY` 旧版覆盖问题已修复**。迁移时只复测单模型会覆盖其他明细，当时已从备份恢复 6 个模型。当前脚本保留其余模型，见[增量复测与离线校验](../README.md#增量复测与离线校验)。
 
 ---
 
