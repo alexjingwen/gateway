@@ -126,6 +126,44 @@ class QualitySnapshotTests(unittest.TestCase):
         self.assertEqual(self.ask.call_count, 150)
         self.assertEqual(self.path.read_bytes(), before)
 
+    def test_one_failed_group_cannot_hide_behind_successful_requests(self):
+        before = self.path.read_bytes()
+
+        def selective_error(model, messages, **kwargs):
+            image = isinstance(messages[0]["content"], list)
+            tools = (kwargs.get("extra") or {}).get("tools")
+            return ("", "模拟超时", []) if image or tools else ("42", "", [])
+
+        self.ask.side_effect = selective_error
+        for groups, failed in (("code,agent_ocr", "agent_ocr"), ("agent_text", "agent_instr")):
+            with self.subTest(groups=groups), self.assertRaisesRegex(SystemExit, failed):
+                self.invoke("--only", groups)
+            self.assertEqual(self.path.read_bytes(), before)
+
+    def test_isolated_failures_are_still_excluded_from_denominator(self):
+        self.ask.side_effect = [("", "模拟超时", [])] + [("42", "", [])] * 47
+        self.invoke("--only", "agent_ocr")
+        merge.main()
+        spec = json.loads(self.spec.read_text(encoding="utf-8"))
+        row = spec["models"]["qwen4omlx"]["quality"]["by_task"]["agent_ocr"]
+        self.assertEqual((row["total"], row["errors"]), (47, 1))
+
+    def test_merge_rejects_legacy_snapshots_with_a_failed_group(self):
+        before = self.spec.read_bytes()
+        original = self.path.read_bytes()
+        for prefix, failed in (("ocr", "agent_ocr"), ("agent_instr", "agent_instr")):
+            raw = json.loads(original)
+            rec = raw["models"]["qwen4omlx"]
+            for row in rec["detail"]:
+                if row["id"].startswith(prefix):
+                    row.update(error="模拟超时", ok=False)
+            rec["by_task"] = bench._family_counts(rec["detail"])
+            rec["task_accuracy"] = {k: v["accuracy"] for k, v in rec["by_task"].items()}
+            self.path.write_text(json.dumps(raw), encoding="utf-8")
+            with self.subTest(group=failed), self.assertRaisesRegex(ValueError, failed):
+                merge.main()
+            self.assertEqual(self.spec.read_bytes(), before)
+
     def test_failed_rename_leaves_no_partial_file(self):
         before = self.path.read_bytes()
         with patch.object(quality_snapshot.os, "replace", side_effect=OSError("disk full")):
@@ -150,6 +188,81 @@ class QualitySnapshotTests(unittest.TestCase):
             self.invoke()
         self.ask.assert_not_called()
         self.assertEqual(self.path.read_bytes(), before)
+
+    def test_full_rebuild_requires_explicit_vision_flags_before_any_request(self):
+        before = self.path.read_bytes()
+        os.environ.pop("BENCH_ONLY")
+        path = self.root / "capability.json"
+        caps = json.loads(path.read_text(encoding="utf-8"))
+        caps["models"]["qwen4omlx"]["vision"] = None
+        unknown = json.dumps(caps)
+        caps["models"]["qwen4omlx"]["vision"] = False
+        path.unlink()
+        for text in (None, "{", '{"models":[]}', unknown, json.dumps(caps)):
+            if text is not None:
+                path.write_text(text, encoding="utf-8")
+            with self.assertRaisesRegex(SystemExit, "视觉能力"):
+                self.invoke()
+            self.ask.assert_not_called()
+            self.assertEqual(self.path.read_bytes(), before)
+
+    def test_text_rerun_can_carry_existing_ocr_without_capability_file(self):
+        (self.root / "capability.json").unlink()
+        os.environ["BENCH_ONLY"] = "light,qwen4omlx"
+        self.invoke("--only", "code")
+        merge.main()
+        result = self.read()["models"]
+        for key in ("light", "qwen4omlx"):
+            self.assertEqual(result[key]["by_task"]["agent_ocr"],
+                             self.baseline[key]["by_task"]["agent_ocr"])
+
+    def test_text_only_model_can_finish_after_capability_file_is_restored(self):
+        os.environ["BENCH_ONLY"] = "light"
+        self.path.unlink()
+        path = self.root / "capability.json"
+        path.unlink()
+        self.invoke("--only", "contest,code")
+        self.assertFalse(self.read()["models"]["light"]["by_task"]["agent_ocr"]["skipped"])
+        shutil.copyfile(SOURCE / path.name, path)
+        self.invoke("--only", "agent_text")
+        merge.main()
+        self.assertTrue(self.read()["models"]["light"]["by_task"]["agent_ocr"]["skipped"])
+        self.assertEqual(self.ask.call_count, 370)
+
+    def test_vision_model_needs_ocr_even_after_completing_all_text_tasks(self):
+        before = self.spec.read_bytes()
+        self.path.unlink()
+        self.invoke("--only", "contest,code,agent_text")
+        with patch.object(sys, "argv", ["replay_judge.py", "--write"]):
+            replay_judge.main()
+        self.assertFalse(self.read()["models"]["qwen4omlx"]["by_task"]["agent_ocr"]["skipped"])
+        with self.assertRaisesRegex(ValueError, "agent_ocr"):
+            merge.main()
+        self.assertEqual(self.spec.read_bytes(), before)
+        self.invoke("--only", "agent_ocr")
+        merge.main()
+        spec = json.loads(self.spec.read_text(encoding="utf-8"))
+        self.assertEqual(spec["models"]["qwen4omlx"]["quality"]["by_task"]["agent_ocr"]["total"], 48)
+        self.assertEqual(self.ask.call_count, 418)
+
+    def test_legacy_skipped_ocr_cannot_clear_a_vision_score(self):
+        raw = self.read()
+        rec = raw["models"]["qwen4omlx"]
+        rec["detail"] = [r for r in rec["detail"] if r["task"] != "agent_ocr"]
+        rec["by_task"]["agent_ocr"] = self.baseline["light"]["by_task"]["agent_ocr"]
+        rec["task_accuracy"]["agent_ocr"] = None
+        self.path.write_text(json.dumps(raw), encoding="utf-8")
+        spec = json.loads(self.spec.read_text(encoding="utf-8"))
+        target = spec["models"]["qwen4omlx"]
+        for vision in (False, True):
+            target["capabilities"]["vision"] = vision
+            if vision:
+                target.pop("quality")
+            self.spec.write_text(json.dumps(spec), encoding="utf-8")
+            before = self.spec.read_bytes()
+            with self.subTest(vision=vision), self.assertRaisesRegex(ValueError, "agent_ocr"):
+                merge.main()
+            self.assertEqual(self.spec.read_bytes(), before)
 
     def test_partial_first_run_cannot_replace_complete_spec(self):
         before = self.spec.read_bytes()

@@ -52,7 +52,9 @@ def main():
             if new != bool(r["ok"]):
                 flips.append((mk, r["id"], r["ok"], new, r["expected"], ans[:140]))
             r["ok"] = new
-        mv["by_task"] = B._family_counts(mv["detail"])
+        # 离线重判沿用旧记录的适用范围。没有图片明细也可能只是尚未补测。
+        old_ocr = (mv.get("by_task") or {}).get("agent_ocr") or {}
+        mv["by_task"] = B._family_counts(mv["detail"], skip_ocr=old_ocr.get("skipped") is True)
         mv["task_accuracy"] = {t: mv["by_task"][t]["accuracy"] for t in B.TASK_NAMES}
         print("  %-7s contest=%s code=%s agent_text=%s agent_ocr=%s" % (
             mk, *(("%.2f" % mv["task_accuracy"][t])

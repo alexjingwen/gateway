@@ -20,14 +20,14 @@ import pathlib
 import shutil
 import time
 
-from quality_snapshot import revision, save_snapshot
+from quality_snapshot import failed_groups, revision, save_snapshot
 
 HERE = pathlib.Path(__file__).parent
 SPEC = HERE / "model-spec.json"
 TASKS = HERE / "quality_tasks.json"
 
 
-def _validate(key, rec, method):
+def _validate(key, rec, method, target):
     by_task, accuracy = rec.get("by_task"), rec.get("task_accuracy")
     if (not isinstance(by_task, dict) or not isinstance(accuracy, dict)
             or set(by_task) != {"contest", "code", "agent_text", "agent_ocr"}
@@ -35,13 +35,26 @@ def _validate(key, rec, method):
             or any(not isinstance(row, dict) or row.get("accuracy") != accuracy[task]
                    for task, row in by_task.items())):
         raise ValueError(f"{key} 分族结果不完整，已取消合并")
+    failed = failed_groups(rec.get("detail") or [])
+    if failed:
+        raise ValueError(f"{key} 的 {', '.join(failed)} 全部请求失败，已取消合并")
+    # 旧版把未测 OCR 也记为 skipped，不能据此擦除已有分数。
+    if by_task["agent_ocr"].get("skipped"):
+        quality = target.get("quality") or {}
+        old_ocr = (quality.get("by_task") or {}).get("agent_ocr") or {}
+        if ((target.get("capabilities") or {}).get("vision") is True
+                or old_ocr.get("total") or old_ocr.get("accuracy") is not None
+                or (quality.get("task_accuracy") or {}).get("agent_ocr") is not None):
+            raise ValueError(f"{key} 的 agent_ocr 不可跳过，请核对视觉能力并补测")
     # 首次只跑一组可以保存明细，但不能用半个题组覆盖规格中的完整分数。
     expected = dict(method.get("per_task_by_family") or {})
-    if not by_task["agent_ocr"].get("skipped") and "per_task_ocr" in method:
+    if "per_task_ocr" in method:
         expected["agent_ocr"] = method["per_task_ocr"]
-    for task, count in expected.items():
-        row = by_task[task]
-        if row.get("total", 0) + row.get("errors", 0) != count:
+    for task, row in by_task.items():
+        if task == "agent_ocr" and row.get("skipped"):
+            continue
+        count = row.get("total", 0) + row.get("errors", 0)
+        if not row.get("total") or accuracy[task] is None or count != expected.get(task, count):
             raise ValueError(f"{key} 的 {task} 题量不完整，请补齐后合并")
 
 
@@ -62,7 +75,7 @@ def main():
             continue
         q = target.setdefault("quality", {})
         before = ((q.get("by_task") or {}).get("agent_text") or {}).get("accuracy")
-        _validate(key, rec, qt.get("method") or {})
+        _validate(key, rec, qt.get("method") or {}, target)
         by_task, accuracy = rec["by_task"], rec["task_accuracy"]
         # 增量快照中的时间属于实际重跑的模型，旧记录不能套用本次合并时间。
         when = rec.get("updated_at")

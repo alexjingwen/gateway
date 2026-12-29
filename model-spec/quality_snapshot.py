@@ -1,8 +1,34 @@
-"""质量评测和规格合并共用的本地 JSON 快照写入。"""
+"""质量评测和规格合并共用的分组校验与本地 JSON 快照写入。"""
 import json
 import os
 import pathlib
 import tempfile
+
+
+def row_group(sid):
+    """可独立补测的分组。agent_text 族包含短问答和工具题两个组。"""
+    if sid.startswith("agent_instr"):
+        return "agent_instr"
+    if sid.startswith("agent_text"):
+        return "agent_short"
+    if sid.startswith("ocr"):
+        return "agent_ocr"
+    if sid.startswith("contest"):
+        return "contest"
+    if sid.startswith("code"):
+        return "code"
+    raise ValueError("unknown task id: " + sid)
+
+
+def failed_groups(rows):
+    """只检查有请求的组。答案错误仍是有效样本，请求错误才剔除。"""
+    attempted, answered = set(), set()
+    for row in rows:
+        group = row_group(row["id"])
+        attempted.add(group)
+        if not row.get("error"):
+            answered.add(group)
+    return sorted(attempted - answered)
 
 
 def revision(path):

@@ -24,7 +24,7 @@ import time
 HERE = pathlib.Path(__file__).parent
 sys.path.insert(0, str(HERE))
 from spec_common import MODELS, chat  # noqa: E402
-from quality_snapshot import revision, save_snapshot  # noqa: E402
+from quality_snapshot import failed_groups, revision, row_group, save_snapshot  # noqa: E402
 from bench_quality import answer_of, check  # noqa: E402
 from precise_check import check as precise_check  # noqa: E402
 from agent_text_extra import AGENT_TEXT_EXTRA  # noqa: E402
@@ -416,13 +416,16 @@ def task_of(sid: str) -> str:
     raise ValueError("unknown task id: " + sid)
 
 
-def vision_models():
-    """从 capability.json 取实测 vision=true 的模型 key；缺失时保守返回空集。"""
+def vision_flags():
+    """只接受明确的布尔值，缺失记录不能视为 vision=false。"""
     try:
-        caps = json.loads((HERE / "capability.json").read_text())
-    except Exception:
-        return set()
-    return {k for k, v in (caps.get("models") or {}).items() if v.get("vision") is True}
+        caps = json.loads((HERE / "capability.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(caps, dict) or not isinstance(caps.get("models"), dict):
+        return {}
+    return {key: rec["vision"] for key, rec in caps["models"].items()
+            if isinstance(rec, dict) and isinstance(rec.get("vision"), bool)}
 
 
 def image_messages(image_file: str, question: str):
@@ -502,11 +505,11 @@ def selfcheck():
           flush=True)
 
 
-def _family_counts(rows):
+def _family_counts(rows, *, skip_ocr=False):
     by_task = {}
     for t in TASK_NAMES:
         cells = [r for r in rows if r["task"] == t]
-        if t == "agent_ocr" and not cells:
+        if t == "agent_ocr" and not cells and skip_ocr:
             by_task[t] = {"accuracy": None, "correct": 0, "total": 0, "errors": 0,
                           "skipped": True, "reason": "capability vision=false"}
             continue
@@ -547,21 +550,6 @@ _FAMILY_GROUPS = {"contest": {"contest"}, "code": {"code"},
                   "agent_ocr": {"agent_ocr"}}
 
 
-def _row_group(sid):
-    """行所属的可重跑分组（比族更细，便于只重测 60 道工具题）。"""
-    if sid.startswith("agent_instr"):
-        return "agent_instr"
-    if sid.startswith("agent_text"):
-        return "agent_short"
-    if sid.startswith("ocr"):
-        return "agent_ocr"
-    if sid.startswith("contest"):
-        return "contest"
-    if sid.startswith("code"):
-        return "code"
-    raise ValueError("unknown task id: " + sid)
-
-
 def _expand_only(only):
     if only is None:
         return set(_GROUPS)
@@ -586,11 +574,11 @@ def _previous_models():
     except FileNotFoundError:
         return {}
     except (OSError, ValueError) as exc:
-        raise SystemExit(f"无法读取 {path.name}，已取消增量评测：{exc}") from exc
+        raise SystemExit(f"无法读取 {path.name}，已取消评测：{exc}") from exc
     if (not isinstance(data, dict) or data.get("schema", 2) != 2
             or not isinstance(data.get("models"), dict)
             or any(not isinstance(v, dict) for v in data["models"].values())):
-        raise SystemExit(f"{path.name} 格式不兼容，已取消增量评测")
+        raise SystemExit(f"{path.name} 格式不兼容，已取消评测")
     return data["models"]
 
 
@@ -599,10 +587,15 @@ def run(only=None):
     selected = _selected_models()
     fams = _expand_only(only)
     filtered = only is not None or "BENCH_ONLY" in os.environ
-    prev_models = _previous_models() if filtered else {}
-    out = dict(prev_models)
-    vision = vision_models()
+    # 全量重建也要检查历史 OCR 成绩，但不会沿用旧模型或旧题目。
+    prev_models = _previous_models()
+    out = dict(prev_models) if filtered else {}
+    flags = vision_flags()
+    vision = {key for key, enabled in flags.items() if enabled}
     if "agent_ocr" in fams:
+        missing = selected.keys() - flags.keys()
+        if missing:
+            raise SystemExit(f"{', '.join(sorted(missing))} 未确认视觉能力，请核对 capability.json")
         for key in selected.keys() - vision:
             old_ocr = (prev_models.get(key, {}).get("by_task") or {}).get("agent_ocr") or {}
             if old_ocr.get("total"):
@@ -617,11 +610,11 @@ def run(only=None):
         prev = prev_models.get(key, {}) if only is not None else {}
         # 未重跑的行沿用上次明细，保证 detail 仍是完整可审计的一份
         rows = [r for r in (prev.get("detail") or [])
-                if _row_group(r["id"]) not in fams]
+                if row_group(r["id"]) not in fams]
         carried = len(rows)
 
         for sid, q, expected, kind in TASKS:
-            if _row_group(sid) not in fams:
+            if row_group(sid) not in fams:
                 continue
             # 竞赛题里 122B 会写整段 LaTeX 推导：512 上限会把分数题截在
             # "\frac{20}{4" 这类位置，答案根本没说完（实测 flash 被截 3 题）。
@@ -661,17 +654,21 @@ def run(only=None):
                     "error": err[:160],
                 })
 
-        by_task = _family_counts(rows)
+        failed = failed_groups(rows[carried:])
+        if failed:
+            raise SystemExit(f"{key} 的 {', '.join(failed)} 全部请求失败，已保留原始快照")
+
+        by_task = _family_counts(rows, skip_ocr=flags.get(key) is False)
         # 未重跑的族一般已由"沿用明细"覆盖；只有上次明细本身缺失（如 OCR 跳过的模型）
         # 才需要把上次的 by_task 原样搬过来，保住 skipped/N-A 语义。
         prev_bt = prev.get("by_task") or {}
         for t in TASK_NAMES:
+            if t == "agent_ocr" and key in flags and not prev_bt.get(t, {}).get("total"):
+                # 恢复能力文件后，允许先前未测 OCR 的纯文本模型确认为 N/A。
+                continue
             if (not (fams & _FAMILY_GROUPS[t])
                     and not by_task[t].get("total") and t in prev_bt):
                 by_task[t] = prev_bt[t]
-
-        if carried < len(rows) and all(r.get("error") for r in rows[carried:]):
-            raise SystemExit(f"{key} 本次全部请求失败，已保留原始快照")
 
         out[key] = {
             "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
