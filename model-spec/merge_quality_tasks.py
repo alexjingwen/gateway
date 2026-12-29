@@ -20,20 +20,40 @@ import pathlib
 import shutil
 import time
 
+from quality_snapshot import revision, save_snapshot
+
 HERE = pathlib.Path(__file__).parent
 SPEC = HERE / "model-spec.json"
 TASKS = HERE / "quality_tasks.json"
 
 
+def _validate(key, rec, method):
+    by_task, accuracy = rec.get("by_task"), rec.get("task_accuracy")
+    if (not isinstance(by_task, dict) or not isinstance(accuracy, dict)
+            or set(by_task) != {"contest", "code", "agent_text", "agent_ocr"}
+            or set(by_task) != set(accuracy)
+            or any(not isinstance(row, dict) or row.get("accuracy") != accuracy[task]
+                   for task, row in by_task.items())):
+        raise ValueError(f"{key} 分族结果不完整，已取消合并")
+    # 首次只跑一组可以保存明细，但不能用半个题组覆盖规格中的完整分数。
+    expected = dict(method.get("per_task_by_family") or {})
+    if not by_task["agent_ocr"].get("skipped") and "per_task_ocr" in method:
+        expected["agent_ocr"] = method["per_task_ocr"]
+    for task, count in expected.items():
+        row = by_task[task]
+        if row.get("total", 0) + row.get("errors", 0) != count:
+            raise ValueError(f"{key} 的 {task} 题量不完整，请补齐后合并")
+
+
 def main():
+    original = revision(SPEC)
     spec = json.loads(SPEC.read_text(encoding="utf-8"))
     qt = json.loads(TASKS.read_text(encoding="utf-8"))
 
-    bak = SPEC.with_name("model-spec.json.bak-%s" % time.strftime("%Y%m%d-%H%M%S"))
-    shutil.copy2(SPEC, bak)
-
     spec_models = spec.get("models") or {}
     qt_models = qt.get("models") or {}
+    if not qt_models or qt.get("schema", 2) != 2:
+        raise ValueError("评测快照为空或格式不兼容，已取消合并")
     changed = []
     for key, rec in qt_models.items():
         target = spec_models.get(key)
@@ -42,25 +62,35 @@ def main():
             continue
         q = target.setdefault("quality", {})
         before = ((q.get("by_task") or {}).get("agent_text") or {}).get("accuracy")
-        q["by_task"] = rec.get("by_task") or {}
-        q["task_accuracy"] = rec.get("task_accuracy") or {}
-        q["by_task_source"] = "quality_tasks.json（%s 重测）" % (
-            (qt.get("generated_at") or time.strftime("%Y-%m-%dT%H:%M:%S")))
+        _validate(key, rec, qt.get("method") or {})
+        by_task, accuracy = rec["by_task"], rec["task_accuracy"]
+        # 增量快照中的时间属于实际重跑的模型，旧记录不能套用本次合并时间。
+        when = rec.get("updated_at")
+        if not when and q.get("by_task") == by_task and q.get("task_accuracy") == accuracy:
+            continue
+        q["by_task"] = by_task
+        q["task_accuracy"] = accuracy
+        q["by_task_source"] = "quality_tasks.json"
+        if when:
+            groups = ", ".join(rec.get("updated_groups") or ())
+            q["by_task_source"] += f"（{when} 更新 {groups}）"
         after = ((q.get("by_task") or {}).get("agent_text") or {}).get("accuracy")
         changed.append((key, before, after))
 
     # 方法说明同步：题目计数、checker、limitation 都以 quality_tasks.json 为准
-    mq = (spec.get("method") or {}).get("quality_by_task")
-    if mq and isinstance(qt.get("method"), dict):
+    mq = spec.setdefault("method", {}).setdefault("quality_by_task", {})
+    if isinstance(qt.get("method"), dict):
         src = qt["method"]
         for k in ("tasks", "per_task", "per_task_by_family", "per_task_agent_text_short", "per_task_agent_instr",
                   "per_task_ocr", "ocr_scope", "score", "checker", "limitation",
-                  "thinking", "fixtures"):
+                  "thinking", "fixtures", "bank_validation", "per_task_total"):
             if k in src:
                 mq[k] = src[k]
 
     spec["quality_tasks_generated_at"] = qt.get("generated_at")
-    SPEC.write_text(json.dumps(spec, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    bak = SPEC.with_name(f"model-spec.json.bak-{time.time_ns()}")
+    shutil.copy2(SPEC, bak)
+    save_snapshot(SPEC, spec, original)
 
     print("已合并 %d 个模型（备份 %s）" % (len(changed), bak.name))
     print("  %-8s %-12s %s" % ("模型", "agent_text", "变化"))

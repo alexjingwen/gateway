@@ -19,13 +19,15 @@ HERE = pathlib.Path(__file__).parent
 sys.path.insert(0, str(HERE))
 import bench_quality_tasks as B  # noqa: E402
 from precise_check import check  # noqa: E402
+from quality_snapshot import revision, save_snapshot  # noqa: E402
 
 CAP = 1200
 
 
 def main():
     qt_path = HERE / "quality_tasks.json"
-    qt = json.loads(qt_path.read_text())
+    original = revision(qt_path)
+    qt = json.loads(qt_path.read_text(encoding="utf-8"))
 
     kinds = {r[0]: r[3] for r in B.TASKS}
     kinds.update({r[0]: r[4] for r in B.OCR_TASKS})
@@ -67,8 +69,8 @@ def main():
 
     if "--write" in sys.argv:
         shutil.copy2(qt_path, qt_path.with_name(
-            "quality_tasks.json.bak-%s" % time.strftime("%Y%m%d-%H%M%S")))
-        qt_path.write_text(json.dumps(qt, indent=2, ensure_ascii=False), encoding="utf-8")
+            f"quality_tasks.json.bak-{time.time_ns()}"))
+        save_snapshot(qt_path, qt, original)
         print("\nwritten", qt_path)
 
 
